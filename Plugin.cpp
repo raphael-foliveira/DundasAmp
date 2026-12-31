@@ -128,6 +128,10 @@ tresult PLUGIN_API Controller::setState(IBStream* stream){
        !s.readInt32(ir.rate)||!s.readInt32(ir.channels)||!s.readInt32(n)||!s.readInt32(cut)||
        !s.readInt32(len)||len<0||len>255||n<0||n>maxTaps)return kResultFalse;
     for(auto a:v)if(!std::isfinite(a))return kResultFalse;
+    // Layouts saved before Master or Power Amp Bias assume zero for the
+    // missing controls. Never substitute the new-instance voicing here.
+    if(version<6)v[master]=0.;
+    if(version<7)v[powerBias]=specs[powerBias].norm(0.);
     // Former Unity states must still play the time-aligned dry signal.
     if(version<4 && hostValue(voice,v[voice])==1.){
         v[voice]=defaults[voice];v[bypass]=1.;
@@ -207,5 +211,5 @@ tresult PLUGIN_API Controller::process(ProcessData& data)
 }
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(dundasamp::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "DundasAmp", 0, "Fx|Distortion", "0.5.1", kVstVersionString, dundasamp::Controller::create)
+           "DundasAmp", 0, "Fx|Distortion", "0.6.1", kVstVersionString, dundasamp::Controller::create)
 END_FACTORY

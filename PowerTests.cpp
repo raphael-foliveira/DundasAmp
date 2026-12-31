@@ -31,8 +31,30 @@ int main(){
         double home=harmonic(i,specs[biasA+i].initial);
         require(std::abs(harmonic(i,0))<1.e-12,"centered knee");
         require(std::abs(pos)>.01 && std::abs(pos+neg)<1.e-12,"bias reverses second harmonic");
-        require(i==4?std::abs(home)<1.e-12:std::abs(home)>.005,"factory bias");
+        require(std::abs(home)>.005,"factory bias");
         std::printf("bias %d H2 relative to fundamental: default %.6f, +25%% %.6f\n",i,home,pos);
+    }
+    // Probe the factory power stage in isolation, before RMS compensation.
+    Shape factory;factory.set(defaults,rate);
+    require(factory.powerMix==1 && std::abs(factory.bias[4]-.05)<1.e-12 && std::abs(factory.droop-.4)<1.e-12,"factory operating point");
+    double quietGain=0;
+    for(double level:{.1,.5,1.}){
+        PowerAmp p;double signal=0,h2=0,h3=0;
+        for(int n=0;n<192000;n++){
+            double phase=2*pi*(n%192)/192;
+            double y=p.run(level*std::sin(phase),t,factory);
+            if(n>=172800){
+                signal+=y*std::sin(phase);h2+=y*std::cos(2*phase);h3+=y*std::sin(3*phase);
+            }
+        }
+        double g=signal/(9600*level);
+        if(level==.1)quietGain=g;
+        double compression=20*std::log10(g/quietGain);
+        std::printf("factory %.2f peak gain change %.4f dB, H2 %.5f%% H3 %.5f%%\n",
+                    level,compression,100*std::abs(h2/signal),100*std::abs(h3/signal));
+        if(level==.1)require(std::abs(h2/signal)<.0001 && std::abs(h3/signal)<.0001,"soft input stays clean");
+        if(level==.5)require(compression<-.03 && compression>-.8 && std::abs(h2/signal)>.0001,"mild breakup");
+        if(level==1.)require(compression<-1 && compression>-4 && std::abs(h2/signal)>.005,"loud input compresses");
     }
     // A held waveform creates DC at asymmetric clipping, which the output must reject.
     Engine dc;dc.reset(rate);auto offset=defaults;offset[master]=1.;
@@ -79,7 +101,7 @@ int main(){
     // Depth is independent of the Bass control and Master matching.
     auto resonance=[&](double amount){
         Engine engine;engine.reset(rate);
-        Values v=defaults;v[voice]=0;v[depth]=amount;
+        Values v=defaults;v[voice]=0;v[master]=0;v[depth]=amount;
         engine.set(v);double power=0;
         for(int n=0;n<rate;n++){
             double x=1.e-6*std::sin(2*pi*105*n/rate);
@@ -90,7 +112,7 @@ int main(){
     };
     require(std::abs(db(resonance(1),resonance(0))-8)<.001,"depth 105 Hz");
     Tone os;os.prepare(rate*4);
-    Shape p;auto v=defaults;v[master]=1;v[sag]=1;p.set(v,rate);
+    Shape p;auto v=defaults;v[master]=1;v[sag]=1;v[powerBias]=.5;p.set(v,rate);
     PowerAmp stage;
     double attack=stage.run(.8,os,p),held=0;
     for(int i=0;i<rate;i++)held=stage.run(.8,os,p);

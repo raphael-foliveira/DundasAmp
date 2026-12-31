@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.5.1. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.6.1. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """
@@ -92,7 +92,7 @@ def effect(v, ir, vst, graph=None,power=None):
         fx += '\n      <JS_SER\n        '+encode(state)+'\n      >'
     return fx
 
-def render(root, reaper, sr, graphs=False, bias=False):
+def render(root, reaper, sr, graphs=False, bias=False, presets=False):
     x = np.zeros((sr*2,2),dtype='<f4')
     x[100,0] = .5
     t = np.arange(sr//2)/sr
@@ -143,8 +143,18 @@ def render(root, reaper, sr, graphs=False, bias=False):
         powers += [[0,4,0]+original,[0,4,0]+original[:4]+[50],power+[-50,50,-50,50,-50]]
         cases=[(CRUNCH,True)]*len(powers)
         configurations=[graphic_cases()[1]]*len(cases)
+    if presets:
+        from Presets import BANK, SLIDERS
+        cases,powers=[],[]
+        for name,label,values in BANK:
+            sliders=CRUNCH+[0]*9+PEDAL_OFF+[0]*8
+            for index,val in zip(SLIDERS,values):
+                sliders[index-1]=val
+            cases.append((sliders[:36],False))
+            powers.append(sliders[36:])
+        configurations=[graphic_cases()[1]]*len(cases)
     channels = 4*len(cases)
-    output = root/f'check{sr}-{2 if bias else int(graphs)}'
+    output = root/f'check{sr}-{3 if presets else 2 if bias else int(graphs)}'
     proj = f"""<REAPER_PROJECT 0.1 "7.86/win64" 0
   SAMPLERATE {sr} 1 0
   MASTER_NCH {channels}
@@ -222,6 +232,15 @@ def render(root, reaper, sr, graphs=False, bias=False):
         if np.array_equal(y[:,i:i+2],x):
             raise RuntimeError(f'REAPER returned dry input on the active {fmt} reference track')
     error = [np.max(np.abs(y[:,i:i+2]-y[:,i+2:i+4])) for i in range(0,channels,4)]
+    if presets:
+        assert np.isfinite(y).all() and max(error)<2.e-6, error
+        for i in range(len(cases)):
+            current=y[:,4*i:4*i+2]
+            assert np.std(current)>.001
+            for j in range(i):
+                assert np.std(current-y[:,4*j:4*j+2])>.001
+        print(sr,"Hz preset max difference",max(error),flush=True)
+        return
     if bias:
         if not np.isfinite(y).all() or max(error)>2.e-6:
             raise AssertionError(f"Bias parity errors {error}")
@@ -275,7 +294,10 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('bundle',type=Path)
     parser.add_argument('--reaper',type=Path,default=Path(r'C:\Program Files\REAPER (x64)\reaper.exe'))
+    parser.add_argument('--presets-only',action='store_true')
     args = parser.parse_args()
+    from Presets import generate
+    generate(check=True)
     if not (args.bundle/'Contents'/'x86_64-win'/'DundasAmp.vst3').is_file():
         parser.error('Expected the Windows x64 .vst3 bundle folder')
     with tempfile.TemporaryDirectory(prefix='DundasAmp-') as folder:
@@ -293,6 +315,8 @@ if __name__=='__main__':
             shutil.copyfile(marker,root/marker.name)
         (root/'reaper.ini').write_text(f'[REAPER]\nvstpath64={plugins}\nvstfullstate=49989\nloadlastproj=19\n[audioconfig]\nmode=4\n', encoding='utf8')
         for sr in (44100,48000,96000):
+            render(root,args.reaper,sr,presets=True)
+            if args.presets_only:continue
             render(root,args.reaper,sr,bias=True)
             render(root,args.reaper,sr,True)
             render(root,args.reaper,sr)

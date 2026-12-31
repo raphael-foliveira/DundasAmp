@@ -74,7 +74,7 @@ inline const auto specs=[]{
             s[j+5]={name+"Slope","",0,3,1,{"6 dB/oct","12 dB/oct","18 dB/oct","24 dB/oct"}};
         }
     }
-    s[master]={"Master","",0,10,0};
+    s[master]={"Master","",0,10,5};
     s[sag]={"Sag","",0,10,4};
     s[depth]={"Depth","",0,10,0};
     // Percent change in positive headroom. Negative headroom moves oppositely.
@@ -82,7 +82,7 @@ inline const auto specs=[]{
     s[biasB]={"Stage B Bias","%",-50,50,24};
     s[biasC]={"Stage C Bias","%",-50,50,-16};
     s[biasD]={"Stage D Bias","%",-50,50,7.5};
-    s[powerBias]={"Power Amp Bias","%",-50,50,0};
+    s[powerBias]={"Power Amp Bias","%",-50,50,5};
     return s;
 }();
 inline bool isCut(int i){return (i>=abLow && i<=cdHigh) || i==inputLow || i==inputHigh;}

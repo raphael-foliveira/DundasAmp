@@ -1,5 +1,6 @@
 #include "Plugin.h"
 #include "Dsp.h"
+#include "Presets.h"
 
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
@@ -495,35 +496,24 @@ private:
         f.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
         if(GetOpenFileNameW(&f))load(path);
     }
-    static constexpr Values clean={0,0,3,5,5,5,-3,1,45,12000,30,10500,20,13000,0,5,0,0,0,0,0};
-    static constexpr Values rock={2,0,5,4.5,6.5,5,-8,1,85,9500,55,7200,35,11000,0,4.5,0,0,0,70,8000};
-    double presetValue(int r,int id)const{
-        if(r==1 || id>=biasA)return defaults[id];
-        if(id>=master)return r==4?specs[id].norm(id==master?8.:id==sag?6.:3.):defaults[id];
-        if(r==4 && id==drive)return specs[id].norm(3);
-        return specs[id].norm(r==2?clean[id]:rock[id]);
-    }
-    bool presetParam(int id)const{return id!=irOn && id!=bypass && (id<pedalOn||id>=master);}
     Str presetTitle()const{
-        const wchar_t* names[]={L"Custom",L"Tight rhythm",L"Open clean",L"Classic rock",L"Cranked"};
-        for(int r=1;r<=4;r++){
-            bool match=true;
-            for(int i=0;i<parameterCount && match;i++)if(presetParam(i))match=std::abs(v[i]-presetValue(r,i))<1.e-6;
-            if(match)return names[r];
-        }
-        return names[0];
+        for(auto& preset:factoryPresets)
+            if(preset.matches(v))return preset.label;
+        return L"Custom";
     }
     void recall(){
         HMENU menu=CreatePopupMenu();
-        AppendMenuW(menu,MF_STRING,1,L"Tight rhythm");
-        AppendMenuW(menu,MF_STRING,3,L"Classic rock");
-        AppendMenuW(menu,MF_STRING,2,L"Open clean");
-        AppendMenuW(menu,MF_STRING,4,L"Cranked");
+        if(!menu)return;
+        for(size_t i=0;i<factoryPresets.size();i++){
+            auto& preset=factoryPresets[i];
+            if(i==4)AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+            AppendMenuW(menu,MF_STRING|(preset.matches(v)?MF_CHECKED:0),i+1,preset.name);
+        }
         POINT p{};GetCursorPos(&p);
         int r=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);
         DestroyMenu(menu);
-        if(!r)return;
-        for(int i=0;i<parameterCount;i++)if(presetParam(i))change(i,presetValue(r,i));
+        if(r>0 && size_t(r)<=factoryPresets.size())
+            factoryPresets[r-1].recall([&](int id,double n){change(id,n);});
     }
     Str readout(int id)const{
         if(typing==id)return typed+L"|";
@@ -561,7 +551,8 @@ private:
         a.dot(630,36,3,v[pedalOn]>.5?mint:muted,field);
         key(a,biasPage,-1,701,20,62,showBias && graph<0?L"Amp":L"Bias",showBias && graph<0);
         keyFace(a,770,20,131,32,false);
-        a.text(presetTitle(),779,20,99,32,13,hover==presets?white:dim,true,false);
+        auto title=presetTitle();
+        a.text(title,777,20,103,32,title.size()>13?12.f:13.f,hover==presets?white:dim,true,false);
         a.text(L"▾",875,20,24,32,15,white,true);
         zones.push_back({presets,-1,{770,20,131,32}});
         a.dot(966,36,21,panel,edge);
@@ -791,12 +782,12 @@ private:
         auto text=error?L"Could not read that WAV. Choose a non-silent mono or stereo PCM or float impulse.":
             v[bypass]>.5?L"Bypassed. Click the power button to return to the amp.":
             tip>=inputLowSlope && tip<=cdHighSlope?L"Click to switch slope. 6 dB/oct is gradual. 12 dB/oct cuts more steeply at the same frequency.":
-            tip==master?L"Master drives the power amp with automatic level matching. 0 preserves the original signal. Try 7–9 for breakup.":
+            tip==master?L"Master 5 adds mild breakup with level matching. Turn down to 0 for preamp alone, or try 7–9 for more compression.":
             tip==sag?L"Adjust supply compression under sustained playing. Turn up Master to hear it. Lower Sag keeps the attack firm.":
             tip==depth?L"Power amp resonance at 105 Hz. 0 is flat, 10 adds 8 dB before power compression.":
             tip==biasPage?L"Adjust the clipping balance of each gain stage. Click Amp to return.":
             tip==resetBias?L"Restore all five factory bias settings. Other controls stay unchanged.":
-            tip==powerBias?L"Raise Master to hear power amp bias. Positive gives positive peaks more room. Ctrl-click to reset.":
+            tip==powerBias?L"Power amp bias gives positive peaks more room at +5%. Raise Master to hear more of the asymmetry.":
             tip>=biasA && tip<=biasD?L"Positive gives positive peaks more room. Negative does the reverse. Ctrl-click to restore this stage.":
             tip==stagePage?L"Click a stage header to edit its graphic EQ. The curve preview includes the two cut knobs.":
             graph>=0 && (tip<0||tip>=eqBypass)?graphHint():
@@ -806,7 +797,7 @@ private:
             showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.5.1",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.6.1",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {

@@ -2,7 +2,7 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.5.1** · [Download the Windows VST3](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.5.1/DundasAmp-0.5.1-Windows-x64.zip) · [Download the JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.5.1/DundasAmp.jsfx) · [Installation](#installation) · [Build and test](#build-and-test)
+**0.6.1** · [Download Windows VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.6.1/DundasAmp-0.6.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.6.1/DundasAmp.jsfx) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
 Use **Drive** for preamp distortion and **Master** for power amp breakup. Master automatically compensates for level changes so you can compare settings while leaving **Output** at your preferred level. Shape the signal going into each stage with its own EQ and set how hard it hits. Open **Pedal** for a clean boost or an extra layer of overdrive. Load your own speaker impulse or run the raw amp into your favorite cabinet plug-in.
 
@@ -32,11 +32,28 @@ This is an original amp design. Its four soft saturation stages have different a
 
 The second screenshot uses a synthetic test impulse to illustrate the loader. No speaker IRs are bundled.
 
+## Amp presets
+
+Use the preset menu at the top right. The four new sounds use the same controls you see on the front panel. Start with the pedal off and empty graphic EQs, then keep the same guitar and cabinet IR as you compare. Preset changes leave the pedal, graphic EQs, IR and bypass alone.
+
+| Menu name | What to try | Power Amp Bias |
+| --- | --- | ---: |
+| Dual Rectifier Red (Modern) | Play a muted low note, then let a chord ring. Listen for the contrast between the low end and the bright attack. | +4% |
+| Dual Rectifier Orange (Vintage) | Play single notes and listen to the softer attack as the power stage compresses. | +8% |
+| 6505 Rhythm (Crunch) | Vary pick strength. The Crunch voice keeps the early stages more open. | +5% |
+| 6505 Lead | Try fast, muted picking. More bass comes out before stage B and the later stages add sustain. | +3% |
+
+![Dual Rectifier Orange preset in DundasAmp](Orange.png)
+
+![6505 Lead preset in DundasAmp](Lead.png)
+
+The [circuit notes](CIRCUITS.md) explain how the preamp networks and passive tone controls informed these settings. The names identify tonal references. These are independent DundasDSP presets. No manufacturer endorsement or hardware match is implied.
+
 ## Stage bias
 
-Open **Bias** next to Pedal. Try **Classic rock**, play a sustained note and turn Stage B from +24% to −24%. Listen for a change in the harmonics. Ctrl-click restores one knob. **Defaults** restores the original voicing across all five stages. Click **Amp** to return.
+Open **Bias** next to Pedal. Try **Classic rock**, play a sustained note and turn Stage B from +24% to −24%. Listen for a change in the harmonics. Ctrl-click restores one knob. **Defaults** restores the five factory bias values, including +5% for the power amp. To recover a preset’s specific biases, select that preset again. Click **Amp** to return.
 
-![Bias panel with five independent transfer curves and the original settings](Bias.png)
+![Bias panel with five independent transfer curves and the factory settings](Bias.png)
 
 A stage with **0%** bias compresses both halves of a waveform equally. Positive bias gives positive peaks more room and clips negative peaks sooner. Negative bias reverses that relationship. For example, +20% moves the stage’s positive limit to 120% and its negative limit to 80% of their centered magnitudes. When you turn a knob, the gray curve shows its factory setting. The colored curve shows the current setting at a fixed reference drive, without Sag. The curves show each stage in isolation.
 
@@ -46,15 +63,17 @@ A stage with **0%** bias compresses both halves of a waveform equally. Positive 
 | B | +24% | Try +35% for a stronger contrast between the two halves of the waveform. |
 | C | −16% | Reverse its sign and listen to how the later stages respond. |
 | D | +7.5% | Start here for a subtle change near the end of the preamp. |
-| Power amp | 0% | Choose **Cranked** first. Compare 0% with +15% while keeping Output fixed. |
+| Power amp | +5% | Try +15% for a stronger imbalance, then Ctrl-click to return to +5%. |
 
-All five controls span −50% to +50%. The percentage describes clipping headroom. It does not specify a physical tube voltage or a percentage of harmonic distortion. Each transfer passes silence through and keeps the same small-signal slope as the centered version. Bias becomes more audible as the stage clips. It can generate even harmonics. B and C invert their inputs, so the effects can reinforce or partly cancel. Master at zero keeps power amp bias out of the signal path. Amp presets restore the five defaults. Switching Voice alone preserves edits.
+All five controls span −50% to +50%. The percentage describes clipping headroom. It does not specify a physical tube voltage or a percentage of harmonic distortion. Each transfer passes silence through and keeps the same small-signal slope as the centered version. Bias becomes more audible as the stage clips. It can generate even harmonics. B and C invert their inputs, so the effects can reinforce or partly cancel. At the factory +5% setting, the power amp gives positive peaks slightly more headroom and compresses negative peaks a little earlier. The four preamp stages still clip asymmetrically. Master at zero keeps power amp bias out of the signal path. The four original presets use the defaults. Each new amp preset loads its own five bias values. Switching Voice alone preserves edits.
 
 ## Power amp
 
-Try **Cranked** and alternate between a soft pick attack and a hard chord. Turn Master down to zero, then bring it back up. Keep the same IR and output trim for the comparison.
+New instances start with **Master 5**, **Sag 4** and **Power Amp Bias +5%**. Play softly, then dig in. The extra compression and harmonics should stand out more on the louder peaks. Depth starts at 0 and Presence at 5, so the power section starts with no added bass or treble boost.
 
-- **Master** changes the strength of a soft clipping stage that is symmetric by default. At zero you hear the original preamp and tone controls with no power amp breakup. From 0 to 1, the power stage fades in at 4× oversampling. At higher settings, peaks compress and harmonics build up.
+For a comparison, turn Master to 0, then Ctrl-click it to return to 5. Keep Output and your cabinet IR fixed. Try **Cranked** for more compression and sag.
+
+- **Master** drives the power stage into soft clipping. At zero you hear the original preamp and tone controls with no power amp breakup. From 0 to 1, the power stage fades in at 4× oversampling. At higher settings, peaks compress and harmonics build up.
 - **Sag** controls how much sustained demand reduces headroom. The supply responds over about 12 ms and recovers with a 135 ms time constant. Try 0 for a firm response and 6 for more compression after the initial attack. It needs Master up and enough input to make a difference.
 - **Depth** emphasizes a broad resonance at 105 Hz, from flat at 0 to +8 dB at 10. **Presence** retains its earlier range of −6 to +6 dB at 3.6 kHz, flat at 5. Both shape what reaches the power-stage knee. Depth uses a fixed frequency and does not infer speaker impedance from the IR.
 - **Output** is the independent trim after the IR. Master uses a stereo-linked RMS comparison between the original and driven paths before the IR. It responds quickly to knob motion and averages more slowly after the knob settles. This keeps comparisons close while retaining changing peak levels. Harmonics, playing dynamics and the IR can still change perceived loudness. Leave headroom.
@@ -135,7 +154,7 @@ The **Voice** buttons keep your knob positions. The preset menu recalls the amp 
 | Filter slopes | 6 dB/oct | 6 dB/oct | 6 dB/oct |
 | Output | −12 dB | −8 dB | −3 dB |
 
-These three presets use Master 0, Sag 4 and Depth 0. **Cranked** starts from Classic rock, then sets Drive to 3, Master to 8, Sag to 6 and Depth to 3.
+These three presets use Master 5, Sag 4 and Depth 0. All four original presets use Power Amp Bias +5%. **Cranked** starts from Classic rock, then sets Drive to 3, Master to 8, Sag to 6 and Depth to 3.
 
 Drag vertically to adjust a knob. Hold Shift for fine changes or Ctrl-click to reset. In VST3, double-click to type a value and press Enter. Enter filter frequencies in Hz. In JSFX, **Native sliders** reveals REAPER's numeric controls.
 
@@ -156,7 +175,7 @@ Drop a WAV onto either editor or use **Load IR** in the VST3. Use the IR power s
 
 **REAPER JSFX** — Use the included DundasAmp.jsfx. In REAPER, choose **Options → Show REAPER resource path in explorer/finder**. Put the file in `Effects/DundasDSP/` under that folder, creating the directory if needed. Rescan and search for **JS: DundasAmp**.
 
-**Upgrading** — Back up the previous version outside the scan paths. The VST3 class ID and existing parameter IDs are unchanged. Projects saved with 0.5.0 keep their bias settings. Older projects start with the original four preamp biases and power amp bias at 0%. Existing 0.3.0 settings load with all graphic bands disabled, Master and Depth at zero and Sag at 4. Pre-0.3.0 states also start with input cuts and pedal off and 6 dB/octave slopes. Old Unity states load with power off when the old state data is present. Check any Voice automation. Clean and High Gain retain the old Clean and Tight positions, but the former Unity automation value now selects Crunch. Move dry sections to the bypass lane. Save a copy before upgrading because older versions cannot read the new state layout.
+**Upgrading** — Back up the previous version outside the scan paths. The VST3 class ID and existing parameter IDs are unchanged. Opening a saved project preserves the existing Master and bias values, including 0. Selecting a factory preset or resetting a control recalls the new defaults. Projects saved with 0.5.x or 0.6.0 keep their bias settings. Older projects start with the original four preamp biases and power amp bias at 0%. Existing 0.3.0 settings load with all graphic bands disabled, Master and Depth at zero and Sag at 4. Pre-0.3.0 states also start with input cuts and pedal off and 6 dB/octave slopes. Old Unity states load with power off when the old state data is present. Check any Voice automation. Clean and High Gain retain the old Clean and Tight positions, but the former Unity automation value now selects Crunch. Move dry sections to the bypass lane. Save a copy before upgrading because older versions cannot read the new state layout.
 
 ## Build and test
 
@@ -169,7 +188,7 @@ ctest --test-dir build -C Release --output-on-failure -R "^(SignalPath|Editor|Po
 python Parity.py build/VST3/Release/DundasAmp.vst3
 ```
 
-The SDK validator runs during the build. The last command requires Python, NumPy and REAPER for Windows. It renders synthetic test signals in separate instances with a temporary configuration. See [validation results](TESTS.md) for coverage and limitations.
+The SDK validator runs during the build. To edit the preset bank, change Presets.py and run `python Presets.py`. This updates both the included C++ data and the standalone JSFX. Use `python Presets.py --check` to verify they agree. Run `python CircuitFit.py` to reproduce the filter and tone calculations with NumPy. The last command requires Python, NumPy and REAPER for Windows. It renders synthetic test signals in separate instances with a temporary configuration. See [validation results](TESTS.md) for coverage and limitations.
 
 The two formats share parameter ranges and audio behavior. Their project states are independent. The first 14 VST3 parameters correspond to JSFX sliders 1–14. VST3 ID 14 is host bypass, corresponding to JSFX slider 21. Presence, interstage trims and input cuts use IDs and slider numbers 15–20. VST3 IDs 21–35 correspond to JSFX sliders 22–36 for slopes and pedal controls. The VST3 exposes EQ bypasses on IDs 36–39, six fields per slot on IDs 40–183 and Master, Sag and Depth on IDs 184–186. JSFX stores the graphic slots in project state rather than native slider lanes and exposes Master, Sag and Depth on sliders 37–39. VST3 IDs 187–191 and JSFX sliders 40–44 control bias for A, B, C, D and the power amp in order. If you change the signal path, update both implementations and run the comparison.
 

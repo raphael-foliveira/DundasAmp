@@ -1,4 +1,5 @@
 #include "Impulse.h"
+#include "Presets.h"
 #include <cstdio>
 #include <random>
 #include <limits>
@@ -10,6 +11,17 @@ int main(){
     std::mt19937 rng(571);
     std::uniform_real_distribution<double> noise(-.3,.3);
     auto raw=[](Pair x){return x;};
+    for(auto& preset:factoryPresets){
+        auto v=defaults; v[irOn]=0; v[bypass]=1; v[pedalOn]=1; v[slot(2,4)]=1;
+        preset.recall([&](int id,double n){v[id]=n;});
+        check(preset.matches(v) && v[irOn]==0 && v[bypass]==1 && v[pedalOn]==1 && v[slot(2,4)]==1,
+              "factory presets keep bypass, IR, pedal and graphic EQ");
+        for(size_t i=0;i<preset.data.size();++i){
+            int id=presetIds[i];
+            check(std::abs(plain(id,v[id])-preset.data[i])<1.e-6,"preset in range");
+        }
+        v[drive]=0;check(!preset.matches(v),"custom state");
+    }
     for(int mode:voiceOrder)for(int id=abGain;id<=cdGain;id++)for(double trim:{-24.,0.,12.}){
         Shape a{},b{};
         auto v=defaults;v[voice]=specs[voice].norm(mode);
@@ -105,20 +117,24 @@ int main(){
         check(std::abs(10*std::log10(energy/12000)-dB)<.001,"pedal mid gain");
     }
     // Compare the corner against the exact same path with the cut off.
-    for(int id:{inputLow,inputHigh})for(int steep:{0,1}){
+    for(bool driven:{false,true})for(int id:{inputLow,inputHigh})for(int steep:{0,1}){
         double hz=id==inputLow?120.:8000.;
         auto probe=[&](bool enabled,double frequency){
             Engine e;Values v=defaults;v[voice]=0;v[id]=specs[id].norm(enabled?hz:0);
+            if(!driven)v[master]=0;
             v[id==inputLow?inputLowSlope:inputHighSlope]=steep;
             e.reset(48000);e.set(v);double energy=0;
             for(int n=0;n<24000;n++){
-                double x=1.e-6*std::sin(2*pi*frequency*n/48000);
+                // Stay above the 1e-12 energy floor in the power amp level detector.
+                double x=(driven?1.e-4:1.e-6)*std::sin(2*pi*frequency*n/48000);
                 auto y=e.process({x,0.},1,raw)[0];
                 if(n>=12000)energy+=y*y;
             }
             return energy;
         };
-        check(std::abs(probe(true,hz)/probe(false,hz)-.5)<1.e-5,"input filter corner");
+        double ratio=probe(true,hz)/probe(false,hz);
+        std::printf("corner %.0f Hz power %d ratio %.9f\n",hz,driven,ratio);
+        check(std::abs(ratio-.5)<1.e-5,"input filter corner");
     }
     // Probe one decade beyond each cutoff at the oversampled rate.
     for(bool hp:{false,true})for(int steep:{0,1}){
@@ -132,7 +148,7 @@ int main(){
     }
     // A low-level 3.6 kHz probe measures only the new post-drive band.
     auto response=[&](double control){
-        Engine e;Values v=defaults;v[voice]=0;v[presence]=control;
+        Engine e;Values v=defaults;v[voice]=0;v[master]=0;v[presence]=control;
         e.reset(48000);e.set(v);double power=0;
         for(int i=0;i<24000;i++){
             double x=1.e-5*std::sin(2*pi*3600*i/48000);

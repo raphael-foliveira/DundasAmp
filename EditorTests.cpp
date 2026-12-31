@@ -1,5 +1,6 @@
 // Exercise the release binary through its public VST3 interfaces.
 #include "Params.h"
+#include "Presets.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/common/memorystream.h"
@@ -74,6 +75,26 @@ int wmain(int argc,wchar_t** argv){
         SendMessageW(child,WM_LBUTTONDOWN,mods,MAKELPARAM(x,y));
         SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(x,y));draw();
     };
+    check(factoryPresets[0].matches(defaults),"Tight rhythm default");
+    std::vector<double> previous;
+    for(size_t j=0;j<factoryPresets.size();j++){
+        auto& preset=factoryPresets[j];
+        Values v=defaults;
+        // Recall from a different preset. All hidden controls should follow.
+        preset.recall([&](int id,double n){
+            check(ctl->setParamNormalized(id,n)==kResultOk,"preset parameter");
+            v[id]=ctl->getParamNormalized(id);
+        });
+        check(preset.matches(v),"preset recognition");
+        if(j==5 && argc>8)draw(argv[8]);
+        if(j==7 && argc>9)draw(argv[9]);
+        auto signal=run(24000);audio->setProcessing(false);
+        check(j==0?signal==raw:signal!=raw && signal!=previous,"distinct preset");
+        previous=signal;
+    }
+    factoryPresets[0].recall([&](int id,double n){ctl->setParamNormalized(id,n);});
+    draw();
+    check(run(24000)==raw,"preset reset");audio->setProcessing(false);
     click(730,36); // Bias
     if(argc>7)draw(argv[7]);
     for(int id=biasA;id<=powerBias;id++)ctl->setParamNormalized(id,.28);
@@ -194,7 +215,9 @@ int wmain(int argc,wchar_t** argv){
               && ctl->getParamNormalized(bypass)==(version<4 && oldVoice==1.?1.:0.)
               && ctl->getParamNormalized(inputLow)==0 && ctl->getParamNormalized(inputHigh)==0
               && ctl->getParamNormalized(presence)==(version==1?.5:.85),"previous state");
-        for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==defaults[id],"legacy bias defaults");
+        check(ctl->getParamNormalized(master)==(version<6?0.:v[master]),"legacy master");
+        check(ctl->getParamNormalized(powerBias)==.5,"legacy power bias");
+        for(int id=biasA;id<=biasD;id++)check(ctl->getParamNormalized(id)==defaults[id],"legacy preamp bias");
     }
     for(int i=0;i<parameterCount;i++)ctl->setParamNormalized(i,defaults[i]);
     // A synthetic stereo response spans the direct path and three FFT partitions.
@@ -257,6 +280,15 @@ int wmain(int argc,wchar_t** argv){
         && ctl->getParamNormalized(pedalDrive)==.4 && ctl->getParamNormalized(master)==.4 && ctl->getParamNormalized(depth)==.4,"restore Crunch");
     for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==.4,"bias recall");
     for(int id:{voice,inputLow,inputHigh,bcLowSlope,pedalDrive,master,sag,depth,biasA,biasB,biasC,biasD,powerBias})ctl->setParamNormalized(id,defaults[id]);
+    // Explicit zero values in a full layout must survive a new factory default.
+    auto oldZero=owned(new MemoryStream);
+    ctl->setParamNormalized(master,0);ctl->setParamNormalized(powerBias,.5);
+    check(c->getState(oldZero)==kResultOk,"save original settings");
+    ctl->setParamNormalized(master,defaults[master]);ctl->setParamNormalized(powerBias,defaults[powerBias]);
+    oldZero->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(oldZero)==kResultOk && ctl->getParamNormalized(master)==0
+          && ctl->getParamNormalized(powerBias)==.5,"preserve explicit zero power settings");
+    ctl->setParamNormalized(master,defaults[master]);ctl->setParamNormalized(powerBias,defaults[powerBias]);
     auto saved=owned(new MemoryStream);
     check(c->getState(saved)==kResultOk,"state");std::filesystem::remove(path);
     drop();check(run(24000)==wet,"bad IR leaves current response");audio->setProcessing(false);
