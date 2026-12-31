@@ -1,0 +1,10 @@
+/build*/
+/.vs/
+__pycache__/
+*.pyc
+*.vst3
+*.zip
+*.user
+*.pdb
+*.wav
+*.reapeaks
