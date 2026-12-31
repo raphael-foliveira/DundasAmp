@@ -10,7 +10,12 @@ namespace dundasamp {
 enum Id {
     voice, inputTrim, drive, bass, middle, treble, outputTrim, irOn,
     abLow, abHigh, bcLow, bcHigh, cdLow, cdHigh, bypass, presence,
-    abGain, bcGain, cdGain, parameterCount
+    abGain, bcGain, cdGain, inputLow, inputHigh,
+    inputLowSlope, inputHighSlope, abLowSlope, abHighSlope,
+    bcLowSlope, bcHighSlope, cdLowSlope, cdHighSlope,
+    pedalOn, pedalBass, pedalMid, pedalFreq, pedalTop, pedalDrive, pedalLevel,
+    eqBypass, abEqBypass, bcEqBypass, cdEqBypass, bandStart, master=bandStart+24*6, sag, depth,
+    biasA, biasB, biasC, biasD, powerBias, parameterCount
 };
 using Values = std::array<double,parameterCount>;
 struct Spec {
@@ -21,8 +26,21 @@ struct Spec {
     double plain(double n) const {return low+n*(high-low);}
     double norm(double x) const {return std::clamp((x-low)/(high-low),0.,1.);}
 };
-inline const Spec specs[parameterCount]={
-    {"Voice","",0,2,1,{"Clean","Tight","Unity"}},
+inline Spec slopeSpec(const char* title){return {title,"",0,1,0,{"6 dB/oct","12 dB/oct"}};}
+// Same slot order and placement as DundaStrip Graphic.
+enum EQField { bandOn, bandKind, bandHz, bandDb, bandQ, bandSlope };
+enum BandShape { Bell, HighPass, LowShelf, LowPass, HighShelf };
+constexpr double smoothQ=.7071067811865475244;
+constexpr int slot(int stage,int band){return bandStart+36*stage+6*band;}
+constexpr int cutId(int stage,int side){return (stage?abLow+2*(stage-1):inputLow)+side;}
+constexpr bool isPass(int type){return type==HighPass || type==LowPass;}
+constexpr double initialQ(int type){return type==Bell?1.:smoothQ;}
+constexpr int placement(double f,bool below){
+    return f<100?(below?HighPass:LowShelf):f>10000?(below?LowPass:HighShelf):Bell;
+}
+inline const auto specs=[]{
+    std::array<Spec,parameterCount> s={{
+    {"Voice","",0,2,1,{"Clean","High Gain","Crunch"}},
     {"Input","dB",-24,24,0}, {"Drive","",0,10,7},
     {"Bass","",0,10,4}, {"Mid","",0,10,5}, {"Treble","",0,10,5.5},
     {"Output","dB",-36,6,-12}, {"Impulse response","",0,1,1,{"Off","On"}},
@@ -31,8 +49,45 @@ inline const Spec specs[parameterCount]={
     {"C to D Low Cut","Hz",0,450,55}, {"C to D High Cut","Hz",0,18000,10500},
     {"Bypass","",0,1,0,{"Off","On"}},
     {"Presence","",0,10,5},
-    {"A to B Gain","dB",-24,12,0}, {"B to C Gain","dB",-24,12,0}, {"C to D Gain","dB",-24,12,0}
-};
+    {"A to B Gain","dB",-24,12,0}, {"B to C Gain","dB",-24,12,0}, {"C to D Gain","dB",-24,12,0},
+    {"Input Low Cut","Hz",0,450,0}, {"Input High Cut","Hz",0,18000,0},
+    slopeSpec("Input Low Cut Slope"), slopeSpec("Input High Cut Slope"),
+    slopeSpec("A to B Low Cut Slope"), slopeSpec("A to B High Cut Slope"),
+    slopeSpec("B to C Low Cut Slope"), slopeSpec("B to C High Cut Slope"),
+    slopeSpec("C to D Low Cut Slope"), slopeSpec("C to D High Cut Slope"),
+    {"Pedal","",0,1,0,{"Off","On"}},{"Pedal Bass","dB",-12,12,0},
+    {"Pedal Mid","dB",-12,12,0},{"Pedal Mid Frequency","Hz",250,2000,800},
+    {"Pedal Treble","dB",-12,12,0},{"Pedal Drive","",0,10,0},{"Pedal Level","dB",-12,18,0}
+    }};
+    const char* stage[]={"Input","A-B","B-C","C-D"};
+    constexpr double hz[]={70,200,600,1800,5000,12000};
+    for(int i=0;i<4;i++){
+        s[eqBypass+i]={std::string(stage[i])+" EQ Bypass","",0,1,0,{"Active","Bypassed"}};
+        for(int b=0;b<6;b++){
+            auto name=std::string(stage[i])+" EQ "+std::to_string(b+1)+" ";
+            int j=slot(i,b);
+            s[j]={name+"Enabled","",0,1,0,{"Off","On"}};
+            s[j+1]={name+"Shape","",0,4,0,{"Bell","High-pass","Low shelf","Low-pass","High shelf"}};
+            s[j+2]={name+"Frequency","Hz",20,20000,hz[b]};
+            s[j+3]={name+"Gain","dB",-24,24,0};
+            s[j+4]={name+"Q","",.25,12,1};
+            s[j+5]={name+"Slope","",0,3,1,{"6 dB/oct","12 dB/oct","18 dB/oct","24 dB/oct"}};
+        }
+    }
+    s[master]={"Master","",0,10,0};
+    s[sag]={"Sag","",0,10,4};
+    s[depth]={"Depth","",0,10,0};
+    // Percent change in positive headroom. Negative headroom moves oppositely.
+    s[biasA]={"Stage A Bias","%",-50,50,12};
+    s[biasB]={"Stage B Bias","%",-50,50,24};
+    s[biasC]={"Stage C Bias","%",-50,50,-16};
+    s[biasD]={"Stage D Bias","%",-50,50,7.5};
+    s[powerBias]={"Power Amp Bias","%",-50,50,0};
+    return s;
+}();
+inline bool isCut(int i){return (i>=abLow && i<=cdHigh) || i==inputLow || i==inputHigh;}
+// Keep High Gain at the original Tight automation position.
+constexpr int voiceOrder[]={0,2,1};
 inline double snap(int id,double n) {
     int s=specs[id].steps();
     return s?std::round(n*s)/s:n;

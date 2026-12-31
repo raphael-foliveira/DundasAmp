@@ -21,7 +21,7 @@ using namespace Gdiplus;
 
 namespace dundasamp {
 namespace {
-constexpr int width=1040,height=526;
+constexpr int width=1040,height=554;
 constexpr wchar_t windowClass[]=L"DundasAmpEditor_E13C779B";
 const ViewRect initialRect(0,0,width,height);
 const Color back(15,19,26), panel(25,31,41), field(34,42,54), edge(49,60,75),
@@ -102,7 +102,8 @@ struct StageDisplay {
         return a||b;
     }
 };
-enum Action { loadIR=parameterCount,clearIR,presets };
+enum Action { loadIR=parameterCount,clearIR,presets,pedalPage,midBoost,flatBoost,biasPage,resetBias,stagePage,bandPick,bandMenu,orderMenu,
+              resetGraph,closeGraph,graphArea,graphPoint };
 struct Zone {int id,choice;RectF bounds;};
 class Editor final : public CPluginView {
 public:
@@ -220,6 +221,7 @@ private:
         controller->beginEdit(id);apply(id,n);controller->endEdit(id);
     }
     void endDrag(){
+        endPoint();
         if(drag>=0){int id=drag;drag=-1;controller->endEdit(id);}
         if(window && GetCapture()==window)ReleaseCapture();
     }
@@ -228,7 +230,8 @@ private:
         if(accept && id>=0 && !typed.empty()){
             wchar_t* end=nullptr;
             double val=std::wcstod(typed.c_str(),&end);
-            if(end && !*end && std::isfinite(val))change(id,specs[id].norm(val));
+            if(end && (*end==L'k'||*end==L'K')){val*=1000;++end;}
+            if(end && end!=typed.c_str() && !*end && std::isfinite(val))change(id,specs[id].norm(val));
         }
         typed.clear();dirty=true;
         if(window)InvalidateRect(window,nullptr,FALSE);
@@ -237,6 +240,7 @@ private:
         for(const auto& z:zones)if(z.bounds.Contains(x,y))return z;
         return {-1,-1,{}};
     }
+    #include "EditorGraph.inc"
     void tick(){
         sync();
         double t=seconds();
@@ -252,14 +256,41 @@ private:
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);draw(dc);EndPaint(h,&ps);return 0;}
         case WM_PRINTCLIENT:draw(reinterpret_cast<HDC>(w));return 0;
-        case WM_LBUTTONDBLCLK: case WM_LBUTTONDOWN: {
+        case WM_RBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_LBUTTONDOWN: {
             SetFocus(h);finishType(true);endDrag();
             auto z=hit(x,y);int i=z.id;
             if(i<0)return 0;
+            if(i>=stagePage){graphClick(z,x,y,msg,w);return 0;}
+            if(msg==WM_RBUTTONDOWN){
+                if(i<parameterCount && !specs[i].steps()){typing=i;dirty=true;}
+                return 0;
+            }
+            if(i==pedalPage || i==biasPage){
+                if(msg==WM_LBUTTONDOWN){
+                    showPedal=i==pedalPage && graph<0 && !showPedal;
+                    showBias=i==biasPage && (graph>=0 || !showBias);
+                    openGraph(-1);
+                }
+                return 0;
+            }
+            if(i==resetBias){
+                for(int n=biasA;n<=powerBias;n++)change(n,defaults[n]);
+                return 0;
+            }
+            if(i==midBoost || i==flatBoost){
+                constexpr double boost[]={1,-4,4,850,-1,1.5,5};
+                for(int n=pedalOn;n<eqBypass;n++)
+                    change(n,i==midBoost?specs[n].norm(boost[n-pedalOn]):defaults[n]);
+                return 0;
+            }
             if(i==loadIR){if(msg==WM_LBUTTONDOWN)browse();return 0;}
             if(i==clearIR){if(msg==WM_LBUTTONDOWN && ir.frames())load(L"");return 0;}
             if(i==presets){if(msg==WM_LBUTTONDOWN)recall();return 0;}
-            if(w&MK_CONTROL){change(i,defaults[i]);return 0;}
+            if(w&MK_CONTROL){
+                if(i>=bandStart && i<master && (i-bandStart)%6==bandQ)setReal(i,initialQ(typeOf(i-bandQ)));
+                else change(i,defaults[i]);
+                return 0;
+            }
             if(z.choice>=0){change(i,specs[i].norm(z.choice));return 0;}
             if(specs[i].steps()==1){change(i,v[i]<.5);return 0;}
             if(msg==WM_LBUTTONDBLCLK){
@@ -270,23 +301,32 @@ private:
             drag=i;lastY=y;value=v[i];controller->beginEdit(i); SetCapture(h);return 0;
         }
         case WM_MOUSEMOVE:
+            if(pointX>=0){movePoint(x,y,w);return 0;}
+            if(graph>=0){
+                auto z=hit(x,y);
+                float next=z.id==graphArea?x:-1;
+                if(next!=probe || (next>=0 && y!=probeY)){probe=next;probeY=y;dirty=true;}
+            }
             if(drag>=0){
-                value=std::clamp(value+(lastY-y)/((w&MK_SHIFT)?1500.:165.),0.,1.);
+                value=adjustField(drag,value,(lastY-y)/((w&MK_SHIFT)?1100.:165.));
                 lastY=y;apply(drag,value);
             }else{
                 int id=hit(x,y).id;
                 if(hover!=id){hover=id;dirty=true;TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,h,0};TrackMouseEvent(&ev);}
             }
             return 0;
-        case WM_MOUSELEAVE:hover=-1;dirty=true;return 0;
+        case WM_MOUSELEAVE:probe=-1;hover=-1;dirty=true;return 0;
         case WM_LBUTTONUP: case WM_CAPTURECHANGED: endDrag();return 0;
         case WM_MOUSEWHEEL:{
             POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&p);
-            int id=hit(p.x/sx(),p.y/sy()).id;
+            Zone wheel=hit(p.x/sx(),p.y/sy());
+            if(graph>=0 && graphWheel(wheel,w))return 0;
+            int id=wheel.id;
             if(id>=0 && id<parameterCount && drag<0){
                 int steps=specs[id].steps();
                 double inc=steps?1./steps:((w&MK_SHIFT)?.001:.01);
-                change(id,v[id]+(GET_WHEEL_DELTA_WPARAM(w)>0?inc:-inc));
+                if(id>=bandStart && id<master)inc=w&MK_SHIFT?.003:.02;
+                change(id,adjustField(id,v[id],(GET_WHEEL_DELTA_WPARAM(w)>0?inc:-inc)));
             }
             return 0;
         }
@@ -296,16 +336,25 @@ private:
             if(DragQueryFileW(drop,0,path,32768))load(path);
             DragFinish(drop);return 0;
         }
-        case WM_KILLFOCUS:finishType(true);endDrag();return 0;
-        case WM_GETDLGCODE:if(typing>=0)return DLGC_WANTALLKEYS;break;
+        case WM_KILLFOCUS:endDrag();finishType(true);return 0;
+        case WM_GETDLGCODE:if(typing>=0 || graph>=0)return DLGC_WANTALLKEYS;break;
         case WM_KEYDOWN:
+            if(graph>=0 && typing<0 && w==VK_DELETE){change(selectedBase(),0);return 0;}
+            if(graph>=0 && typing<0 && w==VK_ESCAPE){endDrag();openGraph(-1);return 0;}
+            if(graph>=0 && typing>=0 && w==VK_TAB){
+                int base=selectedBase(),old=typing;finishType(true);
+                bool pass=isPass(typeOf(base));
+                typing=old==base+bandHz && !pass?base+bandDb:
+                   old!=base+bandQ && hasQ(base)?base+bandQ:base+bandHz;
+                dirty=true;return 0;
+            }
             if(typing>=0 && (w==VK_RETURN||w==VK_ESCAPE)){finishType(w==VK_RETURN);return 0;}
             break;
         case WM_CHAR:
             if(typing>=0){
                 if(w==13 || w==27)finishType(w==13);
                 else if(w==8){if(!typed.empty())typed.pop_back();}
-                else if(typed.size()<10 && ((w>='0'&&w<='9')||w=='-'||w=='.'||w=='+'))typed+=wchar_t(w);
+                else if(typed.size()<10 && ((w>='0'&&w<='9')||w=='-'||w=='.'||w=='+'||w=='k'||w=='K'))typed+=wchar_t(w);
                 dirty=true;return 0;
             }break;
         case WM_NCDESTROY:SetWindowLongPtrW(h,GWLP_USERDATA,0);window=nullptr;break;
@@ -424,7 +473,7 @@ private:
         arc(.622f,130.f,308.f,fade(porcelain,16),.86f);
         slot(.164f,.855f,.165f*r,ink);
         slot(.19f,.84f,.11f*r,ivory);
-        // All sixteen amp knobs are continuous. Discrete controls use buttons.
+        // The amp knobs are continuous. Discrete controls use buttons.
         const int ticks=specs[id].steps();
         if(ticks>1){
             for(int i=0;i<=ticks;i++)spoke(270.f*i/ticks,r+1,r+4,ivory,1.2f);
@@ -446,30 +495,44 @@ private:
         f.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
         if(GetOpenFileNameW(&f))load(path);
     }
-    static constexpr double clean[]={0,0,3,5,5,5,-3,1,45,12000,30,10500,20,13000,0,5,0,0,0};
+    static constexpr Values clean={0,0,3,5,5,5,-3,1,45,12000,30,10500,20,13000,0,5,0,0,0,0,0};
+    static constexpr Values rock={2,0,5,4.5,6.5,5,-8,1,85,9500,55,7200,35,11000,0,4.5,0,0,0,70,8000};
+    double presetValue(int r,int id)const{
+        if(r==1 || id>=biasA)return defaults[id];
+        if(id>=master)return r==4?specs[id].norm(id==master?8.:id==sag?6.:3.):defaults[id];
+        if(r==4 && id==drive)return specs[id].norm(3);
+        return specs[id].norm(r==2?clean[id]:rock[id]);
+    }
+    bool presetParam(int id)const{return id!=irOn && id!=bypass && (id<pedalOn||id>=master);}
     Str presetTitle()const{
-        bool tight=true,open=true;
-        for(int i=0;i<parameterCount;i++)if(i!=irOn && i!=bypass){
-            tight &= std::abs(v[i]-defaults[i])<1.e-6;
-            open &= std::abs(v[i]-specs[i].norm(clean[i]))<1.e-6;
+        const wchar_t* names[]={L"Custom",L"Tight rhythm",L"Open clean",L"Classic rock",L"Cranked"};
+        for(int r=1;r<=4;r++){
+            bool match=true;
+            for(int i=0;i<parameterCount && match;i++)if(presetParam(i))match=std::abs(v[i]-presetValue(r,i))<1.e-6;
+            if(match)return names[r];
         }
-        return tight?L"Tight rhythm":open?L"Open clean":L"Custom";
+        return names[0];
     }
     void recall(){
         HMENU menu=CreatePopupMenu();
         AppendMenuW(menu,MF_STRING,1,L"Tight rhythm");
+        AppendMenuW(menu,MF_STRING,3,L"Classic rock");
         AppendMenuW(menu,MF_STRING,2,L"Open clean");
+        AppendMenuW(menu,MF_STRING,4,L"Cranked");
         POINT p{};GetCursorPos(&p);
         int r=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);
         DestroyMenu(menu);
         if(!r)return;
-        for(int i=0;i<parameterCount;i++)if(i!=irOn && i!=bypass)change(i,r==1?defaults[i]:specs[i].norm(clean[i]));
+        for(int i=0;i<parameterCount;i++)if(presetParam(i))change(i,presetValue(r,i));
     }
     Str readout(int id)const{
         if(typing==id)return typed+L"|";
         const double x=plain(id,v[id]);
-        if(id>=abLow && id<=cdHigh)return x==0?L"Off":x>=1000?num(x/1000,2)+L" kHz":num(x,0)+L" Hz";
-        if(id==inputTrim||id==outputTrim||id>=abGain)return (x>.049?L"+":L"")+num(x)+L" dB";
+        if(id>=biasA)return (x>.049?L"+":L"")+num(std::abs(x)<.05?0:x)+L"%";
+        if(id==pedalFreq)return num(x,0)+L" Hz";
+        if(id==pedalDrive && x==0)return L"Clean";
+        if(isCut(id))return x==0?L"Off":x>=1000?num(x/1000,2)+L" kHz":num(x,0)+L" Hz";
+        if(id==pedalBass||id==pedalMid||id==pedalTop||id==pedalLevel||id==inputTrim||id==outputTrim||(id>=abGain && id<=cdGain))return (x>.049?L"+":L"")+num(x)+L" dB";
         return num(x);
     }
     void key(Art a,int id,int choice,float x,float y,float w,const Str& title,bool active=false){
@@ -489,17 +552,60 @@ private:
         railFace(a);
         a.line(224,17,224,55,edge);
         a.text(L"VOICE",246,20,65,32,12,dim,true);
-        for(int i=0;i<3;i++)key(a,voice,i,320+i*87,20,83,wide(specs[voice].options[i]),plain(voice,v[voice])==i);
+        for(int i=0;i<3;i++){
+            const int choice=voiceOrder[i];
+            key(a,voice,choice,313+i*94,20,90,wide(specs[voice].options[choice]),plain(voice,v[voice])==choice);
+        }
         a.line(607,17,607,55,edge);
-        a.text(L"PRESET",626,20,72,32,12,dim,true);
-        keyFace(a,708,20,187,32,false);
-        a.text(presetTitle(),722,20,147,32,13,hover==presets?white:dim,true,false);
-        a.text(L"▾",860,20,32,32,15,white,true);
-        zones.push_back({presets,-1,{708,20,187,32}});
+        key(a,pedalPage,-1,618,20,78,graph>=0||showPedal?L"Amp":L"Pedal",showPedal && graph<0);
+        a.dot(630,36,3,v[pedalOn]>.5?mint:muted,field);
+        key(a,biasPage,-1,701,20,62,showBias && graph<0?L"Amp":L"Bias",showBias && graph<0);
+        keyFace(a,770,20,131,32,false);
+        a.text(presetTitle(),779,20,99,32,13,hover==presets?white:dim,true,false);
+        a.text(L"▾",875,20,24,32,15,white,true);
+        zones.push_back({presets,-1,{770,20,131,32}});
         a.dot(966,36,21,panel,edge);
         auto save=a.g.Save();a.g.TranslateTransform(966,36);a.g.ScaleTransform(1.45f,1.45f);
         a.power(0,0,v[bypass]>.5?salmon:mint);a.g.Restore(save);
         zones.push_back({bypass,-1,{939,9,54,54}});
+    }
+    void biasFace(Art a){
+        a.text(L"STAGE BIAS",53,117,132,25,14,mint,true);
+        a.text(L"Choose which side",45,151,148,20,12,dim);
+        a.text(L"clips first.",45,169,148,20,12,dim);
+        bool original=true;
+        for(int id=biasA;id<=powerBias;id++){
+            original &= std::abs(v[id]-defaults[id])<1.e-6;
+        }
+        key(a,resetBias,-1,61,217,116,L"Defaults",original);
+        a.line(195,117,195,261,edge);
+        const wchar_t* titles[]={L"STAGE A",L"STAGE B",L"STAGE C",L"STAGE D",L"POWER AMP"};
+        const Color colors[]={mint,gold,ice,lilac,lilac};
+        for(int j=0;j<5;j++){
+            const int id=biasA+j;
+            const float x=262.f+132*j;
+            const Color tint=colors[j];
+            a.text(titles[j],x-60,106,120,22,13,hover==id?tint:white,true);
+            dial(a,x,171,35,id,tint);
+            a.text(readout(id),x-60,208,120,24,15,typing==id?white:tint,true);
+            // Normalized transfer at fixed drive, with the factory setting as reference.
+            a.box(x-51,235,102,35,back,edge,6);
+            a.line(x-47,252,x+47,252,edge);
+            a.line(x,237,x,268,edge);
+            for(int pass=0;pass<2;pass++){
+                const double b=(pass?plain(id,v[id]):specs[id].initial)/100.;
+                float last=0;
+                for(int px=-46;px<=46;px++){
+                    double u=px/12.;
+                    double y=j==4?u*powerScale(u,0,b):Channel::valve(u,b);
+                    float next=252.f-float(10*y);
+                    if(px>-46)a.line(x+px-1,last,x+px,next,pass?tint:muted,pass?1.7f:1.f);
+                    last=next;
+                }
+            }
+            zones.push_back({id,-1,{x-60,104,120,168}});
+        }
+        a.line(724,117,724,261,edge);
     }
     void ampFace(Art a){
         // Rounded case, textured binding, inset metal front, brass rails.
@@ -525,93 +631,129 @@ private:
             a.dot(x,y,4,Color(144,140,128),Color(26,24,23));
             a.line(x-2,y+2,x+2,y-2,Color(38,34,28),1.4f);
         }
-        const wchar_t* labels[]={L"INPUT",L"DRIVE",L"BASS",L"MID",L"TREBLE",L"PRESENCE",L"OUTPUT"};
-        constexpr int order[]={inputTrim,drive,bass,middle,treble,presence,outputTrim};
-        for(int i=0;i<7;i++){
-            const int id=order[i];
-            float x=102+118*i;
-            Color tint=id==drive?gold:id==presence?lilac:id==inputTrim||id==outputTrim?mint:ice;
-            a.text(labels[i],x-60,107,120,22,14,hover==id?tint:white,true);
-            // Numbers belong to the metal faceplate, outside the standard dial.
-            if(id!=inputTrim && id!=outputTrim)for(int n=0;n<=10;n+=2){
-                const float theta=float((135+27*n)*pi/180);
-                a.text(std::to_wstring(n),x+50*cosf(theta)-10,195+50*sinf(theta)-8,20,16,10.5f,dim,true);
+        if(showBias){biasFace(a);return;}
+        if(showPedal){
+            a.text(L"INPUT PEDAL",55,114,130,24,14,mint,true);
+            key(a,pedalOn,-1,67,145,106,v[pedalOn]>.5?L"On":L"Off",v[pedalOn]>.5);
+            key(a,midBoost,-1,67,185,106,L"Mid boost");
+            key(a,flatBoost,-1,67,225,106,L"Reset");
+            a.line(195,122,195,258,edge);
+            constexpr int ids[]={pedalBass,pedalMid,pedalFreq,pedalTop,pedalDrive,pedalLevel};
+            const wchar_t* titles[]={L"BASS",L"MID",L"MID FREQ",L"TREBLE",L"DRIVE",L"LEVEL"};
+            for(int j=0;j<6;j++){
+                int id=ids[j];float x=253+111*j;
+                auto tint=j==4?gold:j==5?mint:ice;
+                a.text(titles[j],x-54,107,108,22,14,hover==id?tint:white,true);
+                dial(a,x,195,39,id,tint);
+                a.text(readout(id),x-54,245,108,25,15,typing==id?white:tint,true);
+                zones.push_back({id,-1,{x-55,103,110,170}});
             }
-            dial(a,x,195,39,id,tint);
-            a.text(readout(id),x-57,245,114,25,15,typing==id?white:tint,true);
-            zones.push_back({id,-1,{x-58,103,116,170}});
+            a.line(641,122,641,258,edge);
+            return;
         }
-        for(float x:{279.f,751.f})a.line(x,122,x,258,Color(68,149,157,168),1);
+        const wchar_t* labels[]={L"INPUT",L"DRIVE",L"BASS",L"MID",L"TREBLE",L"MASTER",L"SAG",L"DEPTH",L"PRESENCE",L"OUTPUT"};
+        constexpr int order[]={inputTrim,drive,bass,middle,treble,master,sag,depth,presence,outputTrim};
+        constexpr int centers[]={85,165,245,325,405,493,573,653,733,823};
+        auto heading=[&](float x,float w,const Str& text,Color ink){
+            a.line(x,117,x+(w-105)/2,117,fade(ink,105));
+            a.line(x+(w+105)/2,117,x+w,117,fade(ink,105));
+            a.text(text,x,105,w,22,11,ink,true);
+        };
+        heading(65,360,L"P R E A M P",ice);
+        heading(465,296,L"P O W E R   A M P",lilac);
+        a.text(L"T R I M",786,105,72,22,11,mint,true);
+        for(int i=0;i<10;i++){
+            int id=order[i];float x=float(centers[i]);
+            Color tint=id==drive?gold:id==inputTrim||id==outputTrim?mint:i>=5?lilac:ice;
+            a.text(labels[i],x-40,126,80,22,12.5f,hover==id?tint:white,true);
+            if(id!=inputTrim && id!=outputTrim)for(int n=0;n<=10;n+=5){
+                const float theta=float((135+27*n)*pi/180);
+                a.text(std::to_wstring(n),x+38*cosf(theta)-8,198+38*sinf(theta)-7,16,14,9.5f,dim,true);
+            }
+            dial(a,x,198,30,id,tint);
+            a.text(readout(id),x-40,239,80,25,14,typing==id?white:tint,true);
+            zones.push_back({id,-1,{x-40,124,80,145}});
+        }
+        for(float x:{449.f,778.f})a.line(x,113,x,262,Color(90,149,157,168),1);
     }
     void filterPair(Art a,int i,Color tint){
-        float x=16+i*220;
-        a.box(x,314,210,180,panel,edge,16);
-        a.line(x+12,314,x+198,314,tint,2);
-        const wchar_t* stages[]={L"Stage A  →  B",L"Stage B  →  C",L"Stage C  →  D"};
-        a.text(stages[i],x+8,321,194,24,15,tint,true);
-        a.line(x+13,351,x+197,351,edge);
+        const bool input=i==0;
+        const float x=input?16:156+(i-1)*192,w=input?132:184;
+        a.box(x,314,w,208,panel,edge,16);
+        a.line(x+12,314,x+w-12,314,tint,2);
+        const wchar_t* stages[]={L"In → A",L"Stage A  →  B",L"Stage B  →  C",L"Stage C  →  D"};
+        a.text(stages[i],x+3,321,w-62,24,input?12.5f:14.f,tint,true);
+        preview(a,i,x+w-60,tint);
+        zones.push_back({stagePage,i,{x,315,w,37}});
+        a.line(x+13,351,x+w-13,351,edge);
         const wchar_t* labels[]={L"Low cut",L"High cut",L"Gain"};
-        for(int j=0;j<3;j++){
-            int id=j==2?abGain+i:abLow+i*2+j;
-            float cx=x+37+68*j;
-            a.text(labels[j],cx-34,359,68,21,12.5f,hover==id?white:dim,true);
+        for(int j=0;j<(input?2:3);j++){
+            int id=input?inputLow+j:j==2?abGain+i-1:abLow+(i-1)*2+j;
+            float cx=x+(input?34+64*j:32+60*j);
+            a.text(labels[j],cx-30,359,60,21,12.5f,hover==id?white:dim,true);
             dial(a,cx,419,27,id,tint);
-            a.text(readout(id),cx-34,457,68,22,12,typing==id?white:tint,true);
-            zones.push_back({id,-1,{cx-34,356,68,126}});
+            a.text(readout(id),cx-30,454,60,22,11.5f,typing==id?white:tint,true);
+            zones.push_back({id,-1,{cx-30,356,60,122}});
+            if(j<2){
+                const int slope=inputLowSlope+i*2+j;
+                bool steep=v[slope]>.5;
+                a.box(cx-28,482,56,25,steep?field:panel,hover==slope?tint:edge,6);
+                a.text(steep?L"12 dB/oct":L"6 dB/oct",cx-28,482,56,25,10.f,steep?tint:dim,true);
+                zones.push_back({slope,-1,{cx-29,479,58,32}});
+            }
         }
     }
     void loader(Art a){
         const bool ready=ir.frames()!=0,on=ready && v[irOn]>.5;
         const Color light=on?mint:muted;
-        a.box(676,314,220,180,panel,edge,16);
-        a.line(688,314,884,314,mint,2);
-        a.power(696,334,light);
-        a.text(L"Impulse response",711,321,128,25,13,white,true,false);
-        a.text(!ready?L"EMPTY":on?L"ON":L"OFF",836,321,55,25,10,light,true);
-        zones.push_back({ready?int(irOn):int(loadIR),-1,{683,316,206,33}});
-        a.box(688,352,196,87,Color(11,16,22),edge,10);
+        a.box(732,314,164,208,panel,edge,16);
+        a.line(744,314,884,314,mint,2);
+        a.power(750,334,light);
+        a.text(L"IR loader",766,321,77,25,14,white,true,false);
+        a.text(!ready?L"EMPTY":on?L"ON":L"OFF",843,321,49,25,10,light,true);
+        zones.push_back({ready?int(irOn):int(loadIR),-1,{736,316,156,33}});
+        a.box(742,352,144,111,Color(11,16,22),edge,10);
         if(ready){
             auto label=ir.name;
-            if(label.size()>22)label=label.substr(0,11)+L"…"+label.substr(label.size()-10);
-            a.text(label,690,354,192,21,12.5f,white,true);
+            if(label.size()>17)label=label.substr(0,9)+L"…"+label.substr(label.size()-7);
+            a.text(label,743,356,142,21,12,white,true);
             float top=.000001f;
             for(float z:ir.samples)top=std::max(top,std::abs(z));
-            a.line(698,396,874,396,edge);
-            for(int j=0;j<88;j++){
+            a.line(752,398,876,398,edge);
+            for(int j=0;j<62;j++){
                 float peak=0;
                 int n=int(ir.samples.size());
-                for(int i=j*n/88;i<(j+1)*n/88;i++)peak=std::max(peak,std::abs(ir.samples[i]));
+                for(int i=j*n/62;i<(j+1)*n/62;i++)peak=std::max(peak,std::abs(ir.samples[i]));
                 float h=17*std::sqrt(peak/top);
-                a.line(699+j*2,396-h,699+j*2,396+h,light,1.4f);
+                a.line(753+j*2,398-h,753+j*2,398+h,light,1.4f);
             }
-            Str detail=(ir.channels==1?Str(L"Mono"):Str(L"Stereo"))+L"   ·   "+num(ir.rate/1000.,1)+L" kHz   ·   "+
-                       num(1000.*ir.frames()/ir.rate,1)+L" ms"+(ir.truncated?L" (cut)":L"");
-            a.text(detail,688,413,196,22,11.f,dim);
+            Str detail=(ir.channels==1?Str(L"Mono"):Str(L"Stereo"))+L"   ·   "+num(ir.rate/1000.,1)+L" kHz";
+            a.text(detail,743,418,142,21,11,dim);
+            a.text(num(1000.*ir.frames()/ir.rate,1)+L" ms"+(ir.truncated?L" (cut)":L""),743,436,142,20,11,dim);
         }else{
-            // Waveform glyph, also a click target.
             for(int j=-4;j<=4;j++){
                 float h=j==0?11:std::abs(j)==2?7:std::abs(j)==1?5:3;
-                a.line(786+4*j,375-h,786+4*j,375+h,mint,2);
+                a.line(814+4*j,382-h,814+4*j,382+h,mint,2);
             }
-            a.text(L"Drop a WAV here",688,388,196,23,14,white,true);
-            a.text(L"Raw amp until loaded",688,410,196,21,12,dim);
+            a.text(L"Drop a WAV here",743,400,142,23,13,white,true);
+            a.text(L"Raw amp until loaded",743,423,142,21,11,dim);
         }
-        zones.push_back({loadIR,-1,{688,352,196,87}});
-        key(a,loadIR,-1,688,449,113,ready?L"Replace IR…":L"Load IR…");
-        if(ready)key(a,clearIR,-1,807,449,77,L"Clear");
+        zones.push_back({loadIR,-1,{742,352,144,111}});
+        key(a,loadIR,-1,742,476,81,ready?L"Replace…":L"Load IR…");
+        if(ready)key(a,clearIR,-1,829,476,57,L"Clear");
         else {
-            a.box(807,449,77,32,field,edge,8);
-            a.text(L"Clear",807,449,77,32,13,muted,true);
+            a.box(829,476,57,32,field,edge,8);
+            a.text(L"Clear",829,476,57,32,13,muted,true);
         }
     }
     void paintControls(Art a){
-        zones.clear();header(a);ampFace(a);
-        filterPair(a,0,gold);filterPair(a,1,ice);filterPair(a,2,lilac);
+        zones.clear();header(a);if(graph>=0)drawGraph(a);else ampFace(a);
+        filterPair(a,0,mint);filterPair(a,1,gold);filterPair(a,2,ice);filterPair(a,3,lilac);
         loader(a);
         static constexpr const wchar_t* tips[]={
-            L"Voice changes the gain curve only. Unity passes the original input, including its level.",
+            L"Clean leaves headroom. Crunch pushes the later stages. High Gain drives the whole chain harder.",
             L"Adjust the level into stage A. Aim for DI peaks near −12 dBFS.",
-            L"Increase gain across all four stages. Try 3 for Clean and 7 for Tight.",
+            L"Increase gain across all four stages. Try 3 for Clean, 5 for Crunch and 7 for High Gain.",
             L"Low shelf at 175 Hz. Set to 5 for flat.",
             L"Midrange at 790 Hz. Set to 5 for flat.",
             L"High shelf at 2.6 kHz. Set to 5 for flat.",
@@ -624,22 +766,47 @@ private:
             L"Control how much low end reaches stage D. Enter Hz or turn to 0 for Off.",
             L"Roll off top end before the final stage. Enter Hz or turn to 0 for Off.",
             L"Bypass the entire plug-in with latency compensation.",
-            L"Presence adds or softens pick attack around 3.6 kHz. Set to 5 for flat, 0 for −6 dB or 10 for +6 dB.",
+            L"Power amp Presence shapes attack at 3.6 kHz. Set to 5 for flat, 0 for −6 dB or 10 for +6 dB.",
             L"Gain after the A → B filters. Adjust how hard stage B clips. Ctrl-click for 0 dB.",
             L"Gain after the B → C filters. Adjust the main clipping stage. Ctrl-click for 0 dB.",
             L"Gain after the C → D filters. Drive the last stage before the tone controls. Ctrl-click for 0 dB.",
+            L"Cut bass before stage A for tighter attack. Try 70–120 Hz. Set to 0 for Off.",
+            L"Soften pick noise before stage A. Try 8000 Hz. Set to 0 for Off.",
+            L"Switch the input EQ, overdrive and pedal level together. The input cuts remain independent.",
+            L"Pedal bass shelf at 180 Hz. Cut here to keep low notes from dominating the overdrive.",
+            L"Boost or scoop the pedal midrange by up to 12 dB. Use Mid Freq to move the peak.",
+            L"Set the pedal mid center from 250 to 2000 Hz. Try 850 Hz for a forward attack.",
+            L"Pedal treble shelf at 2.6 kHz before clipping.",
+            L"At zero the pedal is a clean EQ and boost. Turn up to soft-clip the upper band.",
+            L"Set how hard the pedal hits the amp. Try +5 dB with Drive low.",
             L"Load a mono or stereo WAV. Up to 250 ms or 32,768 samples per channel.",
             L"Unload the impulse and return to the raw amp.",
-            L"Recall voice, gain, tone and filters together. Keeps your impulse settings."
+            L"Recall amp settings, bias and filter slopes. Keeps the pedal, graphic EQs, impulse and bypass.",
+            L"Switch between the input pedal and amp controls. The green dot means the pedal is on.",
+            L"Turn on the pedal with a bass cut, 850 Hz mid boost, light drive and +5 dB level.",
+            L"Reset the pedal to flat and switch it off. Keeps the amp settings."
         };
-        static_assert(sizeof(tips)/sizeof(*tips)==presets+1);
+        static_assert(sizeof(tips)/sizeof(*tips)==eqBypass-8+6);
         int tip=typing>=0?typing:drag>=0?drag:hover;
         auto text=error?L"Could not read that WAV. Choose a non-silent mono or stereo PCM or float impulse.":
             v[bypass]>.5?L"Bypassed. Click the power button to return to the amp.":
-            tip>=0?tips[tip]:v[voice]==1?L"Unity passes the original signal. Select Clean or Tight to hear the amp.":
+            tip>=inputLowSlope && tip<=cdHighSlope?L"Click to switch slope. 6 dB/oct is gradual. 12 dB/oct cuts more steeply at the same frequency.":
+            tip==master?L"Master drives the power amp with automatic level matching. 0 preserves the original signal. Try 7–9 for breakup.":
+            tip==sag?L"Adjust supply compression under sustained playing. Turn up Master to hear it. Lower Sag keeps the attack firm.":
+            tip==depth?L"Power amp resonance at 105 Hz. 0 is flat, 10 adds 8 dB before power compression.":
+            tip==biasPage?L"Adjust the clipping balance of each gain stage. Click Amp to return.":
+            tip==resetBias?L"Restore all five factory bias settings. Other controls stay unchanged.":
+            tip==powerBias?L"Raise Master to hear power amp bias. Positive gives positive peaks more room. Ctrl-click to reset.":
+            tip>=biasA && tip<=biasD?L"Positive gives positive peaks more room. Negative does the reverse. Ctrl-click to restore this stage.":
+            tip==stagePage?L"Click a stage header to edit its graphic EQ. The curve preview includes the two cut knobs.":
+            graph>=0 && (tip<0||tip>=eqBypass)?graphHint():
+            tip>=eqBypass && tip<parameterCount?L"Adjust the selected EQ band.":
+            tip>=0 && tip<=flatBoost?tips[tip>=loadIR?tip-loadIR+eqBypass-8:tip>cdHighSlope?tip-8:tip]:
+            showBias?L"Bias changes which side clips first. Gray shows the factory setting. Raise Master to hear power amp bias.":
+            showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.2.0",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.5.1",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {
@@ -692,7 +859,7 @@ private:
     HWND window=nullptr;
     ULONG_PTR graphicsToken=0;
 
-    bool dirty=true,error=false;
+    bool dirty=true,error=false,showPedal=false,showBias=false;
     IR ir;
     unsigned rev=~0u;
     Values v=defaults;

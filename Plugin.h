@@ -62,6 +62,7 @@ public:
     Steinberg::uint32 PLUGIN_API getLatencySamples() override {return latency;}
     Steinberg::uint32 PLUGIN_API getTailSamples() override {return Steinberg::uint32(engine.rate*1.5)+latency;}
     Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString) override;
+    std::atomic<double> displayRate{48000};
     MeterReading pollMeters(){return {inputMeter.consume(),outputMeter.consume()};}
     bool load(const std::wstring& path);
     unsigned revision() const {return generation.load();}

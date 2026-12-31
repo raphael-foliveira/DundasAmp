@@ -1,6 +1,6 @@
 desc:DundasAmp
 author:DundasDSP
-version:0.2.0
+version:0.5.1
 // REAPER 7
 // Drop a mono or stereo WAV in the lower panel. IR samples are saved with the project.
 tags:guitar distortion amplifier
@@ -8,7 +8,7 @@ in_pin:Left
 in_pin:Right
 out_pin:Left
 out_pin:Right
-slider1:1<0,2,1{Clean,Tight,Unity}>-Voice
+slider1:1<0,2,1{Clean,High Gain,Crunch}>-Voice
 slider2:0<-24,24,0.1>-Input (dB)
 slider3:7<0,10,0.1>-Drive
 slider4:4<0,10,0.1>-Bass
@@ -27,6 +27,32 @@ slider15:5<0,10,0.1>-Presence
 slider16:0<-24,12,0.1>-A to B Gain (dB)
 slider17:0<-24,12,0.1>-B to C Gain (dB)
 slider18:0<-24,12,0.1>-C to D Gain (dB)
+slider19:0<0,450,5>-Input low cut (Hz, 0 off)
+slider20:0<0,18000,100>-Input high cut (Hz, 0 off)
+slider21:0<0,1,1{Active,Bypassed}>-Amp bypass
+slider22:0<0,1,1{6 dB/oct,12 dB/oct}>-Input low cut slope
+slider23:0<0,1,1{6 dB/oct,12 dB/oct}>-Input high cut slope
+slider24:0<0,1,1{6 dB/oct,12 dB/oct}>-A to B low cut slope
+slider25:0<0,1,1{6 dB/oct,12 dB/oct}>-A to B high cut slope
+slider26:0<0,1,1{6 dB/oct,12 dB/oct}>-B to C low cut slope
+slider27:0<0,1,1{6 dB/oct,12 dB/oct}>-B to C high cut slope
+slider28:0<0,1,1{6 dB/oct,12 dB/oct}>-C to D low cut slope
+slider29:0<0,1,1{6 dB/oct,12 dB/oct}>-C to D high cut slope
+slider30:0<0,1,1{Off,On}>-Pedal
+slider31:0<-12,12,0.1>-Pedal bass (dB)
+slider32:0<-12,12,0.1>-Pedal mid (dB)
+slider33:800<250,2000,5>-Pedal mid frequency (Hz)
+slider34:0<-12,12,0.1>-Pedal treble (dB)
+slider35:0<0,10,0.1>-Pedal drive
+slider36:0<-12,18,0.1>-Pedal level (dB)
+slider37:0<0,10,0.1>-Master
+slider38:4<0,10,0.1>-Sag
+slider39:0<0,10,0.1>-Depth
+slider40:12<-50,50,0.1>-Stage A Bias (%)
+slider41:24<-50,50,0.1>-Stage B Bias (%)
+slider42:-16<-50,50,0.1>-Stage C Bias (%)
+slider43:7.5<-50,50,0.1>-Stage D Bias (%)
+slider44:0<-50,50,0.1>-Power Amp Bias (%)
 
 @init
 ext_nodenorm = 1;
@@ -90,19 +116,123 @@ function low(x,k) instance(z) local(v,y) (
   abs(z)<tiny ? z=0;
   y;
 );
-function target(hz,floorhz,ceiling) instance(kt,mt,k,m) (
+function target(hz,floorhz,ceiling,slope) instance(kt,mt,k,m,st,s) (
   hz=bound(hz,0,ceiling);
   kt=pole(max(floorhz,hz),4*fs);
-  mt=hz>0;
-  first ? (k=kt; m=mt;);
+  mt=hz>0; st=slope>=0.5;
+  first ? (k=kt; m=mt; s=st;);
 );
-function move() instance(kt,mt,k,m) (
-  k=chase(k,kt); m=chase(m,mt);
+function move() instance(kt,mt,k,m,st,s) (
+  k=chase(k,kt); m=chase(m,mt); s=chase(s,st);
 );
-function between(x,hp*,lp*) local(l) (
-  x-=hp.m*this.hpstate.low(x,hp.k);
-  l=this.lpstate.low(x,lp.k);
-  x+lp.m*(l-x);
+// Parallel one-pole and Butterworth outputs share a -3 dB corner.
+// Keep both paths warm during cutoff changes and slope crossfades.
+function cut(x,k,active,steep,hp) instance(s1,s2) local(mild,h,den,damp,band,lo,sharp) (
+  mild=this.gentle.low(x,k);
+  hp ? mild=x-mild;
+  damp=1.4142135623730951; h=1-k; den=h*h+damp*k*h+k*k;
+  band=(h*h*s1+k*h*(x-s2))/den;
+  lo=s2+(k*h*s1+k*k*(x-s2))/den;
+  s1=2*band-s1; s2=2*lo-s2;
+  abs(s1)<tiny ? s1=0;
+  abs(s2)<tiny ? s2=0;
+  sharp=hp?x-damp*band-lo:lo;
+  x+active*(mild+steep*(sharp-mild)-x);
+);
+// Graphic EQ memory is separate from IR buffers. 4 bypass flags, then
+// 24 slots of enabled / shape / frequency / dB / Q / slope.
+eqData=1024; targets=2048; currentEQ=2560; activeList=3800;
+function emptyEQ(stage) local(j,b) (
+  eqData[stage]=0;j=0;
+  loop(6,
+    b=eqData+4+stage*36+j*6;
+    b[0]=b[1]=b[3]=0;b[4]=b[5]=1;
+    b[2]=j==0?70:j==1?200:j==2?600:j==3?1800:j==4?5000:12000;j+=1;
+  );
+);
+function defaultEQ() (emptyEQ(0);emptyEQ(1);emptyEQ(2);emptyEQ(3););
+!eqInitialized ? (defaultEQ();eqInitialized=1;);
+memset(targets,0,2048);
+function tuneEQ(b,dest) local(g,q,t,n,a,hp,extra,d) (
+  t=floor(bound(b[1],0,4)+.5);n=1+floor(bound(b[5],0,3)+.5);
+  g=tan($pi*min(.47,bound(b[2],20,20000)/(4*fs)));q=bound(b[4],.25,12);
+  extra=dest;dest+=8;
+  t==1 || t==3 ? (
+    hp=t==1;
+    n%2 ? (
+      extra[0]=g/(1+g);extra[1]=1;extra[5]=hp?-1:1;extra[6]=hp?0:-1;
+    );
+    n==4 ? (
+      extra[0]=g/(1+g);extra[1]=1.8477590650225735;
+      extra[2]=hp?-1:0;extra[3]=-extra[1];extra[4]=hp?0:-1;
+    );
+    n>1 ? (
+      d=(n==2?1:n==3?sqrt(.5):.7653668647301796*sqrt(.5))/q;
+      dest[0]=g/(1+g);dest[1]=d;
+      dest[2]=hp?-1:0;dest[3]=-d;dest[4]=hp?0:-1;
+    );
+  ) : (
+    a=sqrt(db(bound(b[3],-24,24)));
+    t==0 ? (dest[1]=1/(a*q);dest[3]=(a-1/a)/q;) : (
+      g*=t==2?1/sqrt(a):sqrt(a);
+      dest[1]=1/q;dest[3]=(a-1)/q;
+      t==2 ? dest[2]=a*a-1 : dest[4]=a*a-1;
+    );
+    dest[0]=g/(1+g);
+  );
+);
+function updateEQ() local(i,b) (
+  memset(targets,0,384);i=0;
+  loop(24,
+    b=eqData+4+i*6;
+    b[0]>=.5 && eqData[floor(i/6)]<.5 ? tuneEQ(b,targets+i*16);
+    i+=1;
+  );
+  eqMoving=1;
+);
+function advanceEQ(snap) local(i,j,c,t,z,count,base,addr) (
+  eqMoving=0;i=0;base=activeList;
+  loop(4,
+    count=0;
+    loop(12,
+      c=currentEQ+8*i;t=targets+8*i;
+      t[0]==0 ? (t[0]=c[0];t[1]=c[1];);
+      !c[7] ? (c[0]=t[0];c[1]=t[1];);
+      j=0;loop(7,
+        c[j]=snap?t[j]:chase(c[j],t[j]);
+        c[j]!==t[j] ? eqMoving=1;
+        j+=1;
+      );
+      z=abs(c[2])+abs(c[3])+abs(c[4])+abs(c[5])+abs(c[6]);
+      z>0 ? (
+        !c[7] ? (addr=3072+3*i;memset(addr,0,3);memset(addr+256,0,3););
+        count+=1;base[count]=i;
+      );
+      c[7]=z>0;i+=1;
+    );
+    base[0]=count;base+=16;
+  );
+);
+function graphic(x,list) local(i,j,c,s,k,h,d,den,bp,lp,hp,u,v) (
+  j=1;
+  loop(list[0],
+    i=list[j];j+=1;c=currentEQ+8*i;s=eqHistory+3*i;
+    k=c[0];h=1-k;d=c[1];den=h*h+d*k*h+k*k;
+    bp=(h*h*s[0]+k*h*(x-s[1]))/den;
+    lp=s[1]+(k*h*s[0]+k*k*(x-s[1]))/den;
+    s[0]=2*bp-s[0];s[1]=2*lp-s[1];
+    abs(s[0])<tiny ? s[0]=0;abs(s[1])<tiny ? s[1]=0;
+    hp=x-d*bp-lp;
+    u=(x-s[2])*k;v=s[2]+u;s[2]=v+u;abs(s[2])<tiny?s[2]=0;
+    x=x+x*c[6]+c[5]*v+c[2]*lp+c[3]*bp+c[4]*hp;
+  );
+  x;
+);
+function between(x,hp*,lp*,stage) (
+  x=this.hpstate.cut(x,hp.k,hp.m,hp.s,1);
+  activeList[16*stage] ? x=graphic(x,activeList+16*stage);
+  x=this.lpstate.cut(x,lp.k,lp.m,lp.s,0);
+  x;
 );
 
 // Asymmetric rational saturation. The positive and negative limits
@@ -113,24 +243,79 @@ function valve(x,bias) local(t) (
 );
 dc4=pole(12,4*fs);
 dc1=pole(20,fs);
+pedalLowK=pole(180,4*fs);pedalHighK=pole(2600,4*fs);
+splitK=pole(720,4*fs);smoothK=pole(4400,4*fs);
+// Input EQ, then a frequency-selective soft clipper blended with the clean signal.
+function boost(x) instance(s1,s2) local(y,k,h,den,band,lp,u,clipped,od) (
+  y=x+pBass*this.lo.low(x,pedalLowK);
+  k=pFreq; h=1-k; den=h*h+1.25*k*h+k*k;
+  band=(h*h*s1+k*h*(y-s2))/den;
+  lp=s2+(k*h*s1+k*k*(y-s2))/den;
+  s1=2*band-s1;s2=2*lp-s2;
+  abs(s1)<tiny ? s1=0; abs(s2)<tiny ? s2=0;
+  y+=pMid*1.25*band;
+  y+=pTop*(y-this.hi.low(y,pedalHighK));
+  u=(y-this.split.low(y,splitK))*pPush;
+  clipped=u/sqrt(1+16*u*u);
+  od=this.smooth.low(y+clipped,smoothK);
+  y+=pDriveMix*(od-y);
+  x+pMix*(y*pLevel-x);
+);
 function preamp(x) (
-  x=valve(x*gainA,0.12);
-  x=this.ab.between(x,abHP,abLP);
-  x=valve(-x*gainB,0.24);
-  x=this.bc.between(x,bcHP,bcLP);
-  x=valve(-x*gainC,-0.16);
-  x=this.cd.between(x,cdHP,cdLP);
-  x=valve(x*gainD,0.075);
+  x=this.frontHP.cut(x,inHP.k,inHP.m,inHP.s,1);
+  activeList[0] ? x=graphic(x,activeList);
+  x=this.pedal.boost(x);
+  x=this.frontLP.cut(x,inLP.k,inLP.m,inLP.s,0);
+  x=valve(x*gainA,biasA);
+  x=this.ab.between(x,abHP,abLP,1);
+  x=valve(-x*gainB,biasB);
+  x=this.bc.between(x,bcHP,bcLP,2);
+  x=valve(-x*gainC,biasC);
+  x=this.cd.between(x,cdHP,cdLP,3);
+  x=valve(x*gainD,biasD);
   x-this.dc.low(x,dc4);
 );
-function twice(x) local(e,o,a,b) (
+// The power branch shares the preamp's 4x samples and decimation delay.
+function tuneBand(f,rate,q) instance(b,a1,a2,s1,s2) local(w,alpha) (
+  w=2*$pi*min(f,.44*rate)/rate;alpha=sin(w)/(2*q);
+  b=alpha/(1+alpha);a1=-2*cos(w)/(1+alpha);a2=(1-alpha)/(1+alpha);
+  s1=s2=0;
+);
+function peakBand(x) instance(b,a1,a2,s1,s2) local(y) (
+  y=b*x+s1;s1=s2-a1*y;s2=-b*x-a2*y;
+  abs(s1)<tiny?s1=0;abs(s2)<tiny?s2=0;
+  y;
+);
+low4=pole(175,4*fs);high4=pole(2600,4*fs);
+supplyAttack=1-exp(-1/(.012*4*fs));supplyRelease=1-exp(-1/(.135*4*fs));
+function powerScale(u,ref,bias) (
+  u/=1+sign(u)*bias;
+  sqrt(sqrt((1+ref*ref*ref*ref)/(1+u*u*u*u)));
+);
+function powerAmp(x) instance(load) local(z,square,demand,drop,u,ref) (
+  x+=bass*this.low.low(x,low4);
+  x+=mid*this.mid.peakBand(x);
+  x+=treble*(x-this.high.low(x,high4));
+  x+=presence*this.pres.peakBand(x);
+  x+=resonance*this.bottom.peakBand(x);
+  z=x*powerPush;square=z*z;demand=square/(1+square);
+  load+=(demand-load)*(demand>load?supplyAttack:supplyRelease);
+  load<tiny?load=0;
+  drop=droop*load;u=z/(1-.46*drop);ref=.5*powerPush;
+  x*(1-.13*drop)*powerScale(u,ref,biasPower);
+);
+function twice(x) local(e,o,a,b,p1,p2) (
   e=this.up2.h3; o=this.up2.phase8(x);
   a=this.preamp(e); b=this.preamp(o);
+  p1=this.power.powerAmp(a);p2=this.power.powerAmp(b);
+  this.halfPower=this.power4.down8(p1,p2);
   this.dec2.down8(a,b);
 );
-function fourfold(x) local(e,o,a,b) (
+function fourfold(x) local(e,o,a,b,p1,p2) (
   e=this.up1.h7; o=this.up1.phase16(x);
-  a=this.twice(e); b=this.twice(o);
+  a=this.twice(e);p1=this.halfPower;
+  b=this.twice(o);p2=this.halfPower;
+  this.pushed=this.power2.down16(p1,p2);
   this.dec1.down16(a,b);
 );
 
@@ -160,12 +345,26 @@ function resetFIR() instance(h0,h1,h2,h3,h4,h5,h6,h7,h8,h9,h10,h11,h12,h13,h14,
   d0=d1=d2=d3=d4=d5=d6=d7=prev=0;
 );
 function resetAmp() (
+  this.power4.resetFIR();this.power2.resetFIR();
+  this.pushedDC.z=this.power.load=this.power.low.z=this.power.high.z=0;
+  this.bottom.tuneBand(105,fs,.85);
+  this.power.bottom.tuneBand(105,4*fs,.85);
+  this.power.mid.tuneBand(790,4*fs,.72);
+  this.power.pres.tuneBand(3600,4*fs,1);
   this.up1.resetFIR();this.up2.resetFIR();this.dec1.resetFIR();this.dec2.resetFIR();
   this.dc.z=this.inputDC.z=this.finalDC.z=this.b.z=this.t.z=0;
   this.m.s1=this.m.s2=this.pres.s1=this.pres.s2=0;
-  this.ab.hpstate.z=this.ab.lpstate.z=this.bc.hpstate.z=this.bc.lpstate.z=0;
-  this.cd.hpstate.z=this.cd.lpstate.z=0;
+  this.ab.hpstate.gentle.z=this.ab.lpstate.gentle.z=this.bc.hpstate.gentle.z=this.bc.lpstate.gentle.z=0;
+  this.cd.hpstate.gentle.z=this.cd.lpstate.gentle.z=this.frontHP.gentle.z=this.frontLP.gentle.z=0;
+  this.ab.hpstate.s1=this.ab.hpstate.s2=this.ab.lpstate.s1=this.ab.lpstate.s2=0;
+  this.bc.hpstate.s1=this.bc.hpstate.s2=this.bc.lpstate.s1=this.bc.lpstate.s2=0;
+  this.cd.hpstate.s1=this.cd.hpstate.s2=this.cd.lpstate.s1=this.cd.lpstate.s2=0;
+  this.frontHP.s1=this.frontHP.s2=this.frontLP.s1=this.frontLP.s2=0;
+  this.pedal.s1=this.pedal.s2=this.pedal.lo.z=this.pedal.hi.z=this.pedal.split.z=this.pedal.smooth.z=0;
 );
+// Linked power-stage RMS matching. Faster while moving Master.
+matchFast=1-exp(-1/(.004*fs));matchSlow=1-exp(-1/(.28*fs));matchSlew=1-exp(-1/(.002*fs));
+matchLast=matchClean=matchPower=matchFollow=0;makeup=1;
 left.resetAmp();right.resetAmp();memset(0,0,64);
 
 // Direct head and FFT overlap-add tail. Addresses are multiples of 2048
@@ -233,17 +432,23 @@ function convolve(x,ch) local(b,ring,tail,k,y) (
   irPos==511 && parts>0 ? tailBlock(ch,ring,tail,tail+512);
   y;
 );
-function channel(x,addr,ch) local(dry,y,filtered) (
+function channel(x,addr,ch) local(y) (
   x=safe(x);
-  dry=addr[drypos]; addr[drypos]=x;
+  this.dry=addr[drypos]; addr[drypos]=x;
   x=bound(x,-16,16);
   x-=this.inputDC.low(x,dc1);
+  eqHistory=3072+256*ch;
   y=this.fourfold(x);
   y+=bass*this.b.low(y,bassK);
   y+=mid*this.m.band(y);
   y+=treble*(y-this.t.low(y,topK));
   y+=presence*this.pres.attackBand(y);
-  y-=this.finalDC.low(y,dc1);
+  y+=resonance*this.bottom.peakBand(y);
+  this.driven=this.pushed-this.pushedDC.low(this.pushed,dc1);
+  y-this.finalDC.low(y,dc1);
+);
+function finishAmp(x,ch) local(y,dry,filtered) (
+  dry=this.dry;y=x+powerMix*(this.driven*makeup-x);
   irLength>0 ? (
     filtered=convolve(y,ch);
     y+=irMix*(filtered-y);
@@ -295,6 +500,10 @@ drive=bound(slider3,0,10);
 voice==0 ? (
   ta=db(inDb-3+1.2*drive); tb=db(0.45*drive);
   tc=db(0.35*drive); td=db(1+0.2*drive);
+) : voice==2 ? (
+  // Crunch keeps A/B comparatively open. C/D share the breakup.
+  ta=db(inDb+1.45*drive); tb=db(0.5+0.60*drive);
+  tc=db(1+0.70*drive); td=db(2+0.55*drive);
 ) : (
   ta=db(inDb+4+2.15*drive); tb=db(5+1.40*drive);
   tc=db(4+1.05*drive); td=db(3+0.45*drive);
@@ -308,12 +517,31 @@ tmid=db((bound(slider5,0,10)-5)*2)-1;
 ttreble=db((bound(slider6,0,10)-5)*1.6)-1;
 tPresence=db((bound(slider15,0,10)-5)*1.2)-1;
 tlevel=db(bound(slider7,-36,6));
+tBiasA=bound(slider40,-50,50)/100;
+tBiasB=bound(slider41,-50,50)/100;
+tBiasC=bound(slider42,-50,50)/100;
+tBiasD=bound(slider43,-50,50)/100;
+tBiasPower=bound(slider44,-50,50)/100;
+master=bound(slider37,0,10);
+tPowerMix=min(1,master);tPowerPush=.24*(db(2.8*master)-1);
+tDroop=.1*bound(slider38,0,10);tResonance=db(.8*bound(slider39,0,10))-1;
 tIR=bound(slider8,0,1);
-twet=voice!=2;
-abHP.target(slider9,5,450); abLP.target(slider10,100,18000);
-bcHP.target(slider11,5,450); bcLP.target(slider12,100,18000);
-cdHP.target(slider13,5,450); cdLP.target(slider14,100,18000);
+twet=slider21<0.5;
+inHP.target(slider19,5,450,slider22); inLP.target(slider20,100,18000,slider23);
+abHP.target(slider9,5,450,slider24); abLP.target(slider10,100,18000,slider25);
+bcHP.target(slider11,5,450,slider26); bcLP.target(slider12,100,18000,slider27);
+cdHP.target(slider13,5,450,slider28); cdLP.target(slider14,100,18000,slider29);
+updateEQ();first ? advanceEQ(1);
+tpMix=slider30>=0.5;
+tpBass=db(bound(slider31,-12,12))-1;tpMid=db(bound(slider32,-12,12))-1;
+tpFreq=pole(bound(slider33,250,2000),4*fs);tpTop=db(bound(slider34,-12,12))-1;
+amount=bound(slider35,0,10);
+tpPush=1+0.24*amount*amount;tpDriveMix=min(1,amount);tpLevel=db(bound(slider36,-12,18));
 first ? (
+  biasA=tBiasA;biasB=tBiasB;biasC=tBiasC;biasD=tBiasD;biasPower=tBiasPower;
+  powerMix=tPowerMix;powerPush=tPowerPush;droop=tDroop;resonance=tResonance;
+  pMix=tpMix;pBass=tpBass;pMid=tpMid;pFreq=tpFreq;pTop=tpTop;
+  pPush=tpPush;pDriveMix=tpDriveMix;pLevel=tpLevel;
   gainA=ta; gainB=tb; gainC=tc; gainD=td;
   bass=tbass; mid=tmid; treble=ttreble;
   presence=tPresence;level=tlevel; irMix=tIR; wet=twet; first=0;
@@ -332,7 +560,17 @@ irFrames>0 && irFrames<=32768 && (irChannels==1 || irChannels==2) ? (
   got=file_mem(0,65536,count);
   reading && got!=count ? irFrames=0;
 ) : irFrames=0;
-reading ? (pending=0;rebuildNeeded=1;);
+// Previous saved states ended after the IR. Preserve Unity as power off.
+reading ? (
+  pending=0;rebuildNeeded=1;
+  ampVersion=0;file_avail(0)>0 ? file_var(0,ampVersion) : (
+    slider1==2 ? (slider1=1;slider21=1;);
+    slider19=slider20=0;
+  );
+  defaultEQ();
+  ampVersion==4 && file_avail(0)>0 ? (file_mem(0,eqData,148)!=148 ? defaultEQ(););
+  uiDirty=1;eqInitialized=1;
+) : (ampVersion=4;file_var(0,ampVersion);file_mem(0,eqData,148););
 
 @block
 uiDirty ? updateAmp();
@@ -340,25 +578,45 @@ pending ? acceptIR();
 rebuildNeeded ? rebuild();
 
 @slider
-// 8+4/2 samples in each direction, for both wet and unity paths.
+// 8+4/2 samples in each direction, for both wet and bypass paths.
 pdc_delay=20; pdc_bot_ch=0; pdc_top_ch=2;
 updateAmp();
 
 @sample
+biasA=chase(biasA,tBiasA);
+biasB=chase(biasB,tBiasB);
+biasC=chase(biasC,tBiasC);
+biasD=chase(biasD,tBiasD);
+biasPower=chase(biasPower,tBiasPower);
+powerMix=chase(powerMix,tPowerMix);powerPush=chase(powerPush,tPowerPush);
+droop=chase(droop,tDroop);resonance=chase(resonance,tResonance);
+eqMoving ? advanceEQ(0);
+pMix=chase(pMix,tpMix);pBass=chase(pBass,tpBass);pMid=chase(pMid,tpMid);
+pFreq=chase(pFreq,tpFreq);pTop=chase(pTop,tpTop);pPush=chase(pPush,tpPush);
+pDriveMix=chase(pDriveMix,tpDriveMix);pLevel=chase(pLevel,tpLevel);
 gainA=chase(gainA,ta); gainB=chase(gainB,tb);
 gainC=chase(gainC,tc); gainD=chase(gainD,td);
 bass=chase(bass,tbass); mid=chase(mid,tmid); treble=chase(treble,ttreble);
 presence=chase(presence,tPresence);level=chase(level,tlevel); irMix=chase(irMix,tIR); wet=chase(wet,twet);
+inHP.move(); inLP.move();
 abHP.move(); abLP.move(); bcHP.move(); bcLP.move(); cdHP.move(); cdLP.move();
 uiIn=max(uiIn,max(abs(safe(spl0)),abs(safe(spl1))));
-spl0=left.channel(spl0,0,0);
-spl1=right.channel(spl1,32,1);
+refL=left.channel(spl0,0,0);refR=right.channel(spl1,32,1);
+tPowerPush!==matchLast ? (matchFollow=floor(.18*fs);matchLast=tPowerPush;);
+matchK=matchFollow?matchFast:matchSlow;
+matchFollow?matchFollow-=1;
+matchClean+=matchK*(.5*(refL*refL+refR*refR)-matchClean);
+matchPower+=matchK*(.5*(left.driven*left.driven+right.driven*right.driven)-matchPower);
+matchClean<tiny?matchClean=0;matchPower<tiny?matchPower=0;
+ratio=bound(sqrt((matchClean+.000000000001)/(matchPower+.000000000001)),.25,4);
+makeup+=matchSlew*(ratio-makeup);
+spl0=left.finishAmp(refL,0);spl1=right.finishAmp(refR,1);
 uiOut=max(uiOut,max(abs(spl0),abs(spl1)));
 drypos+=1; drypos>=20 ? drypos=0;
 
 irPos+=1; irPos>=512 ? (irPos=0;irBlock+=1;irBlock>=parts?irBlock=0;);
 
-@gfx 906 476
+@gfx 906 506
 function colour(rgb) (
   gfx_set(((rgb>>16)&255)/255,((rgb>>8)&255)/255,(rgb&255)/255);
 );
@@ -388,7 +646,7 @@ function button(x,y,w,h,str,on) local(hot) (
   hot && clicked;
 );
 function updateKnob(id,val) local(mask) (
-  slider(id)=val;mask=1<<(id-1);
+  slider(id)=val;mask=2^(id-1);
   sliderchange(mask);slider_automate(mask);uiDirty=1;
 );
 // A sweep in the same 135-to-405 degree coordinate system as the VST3.
@@ -402,11 +660,11 @@ function arcLine(x,y,r,start,finish,width,ink) local(k,m,a) (
     );
   );
 );
-function knob(id,x,y,r,str,lo,hi,home,step,c) local(large,over,n,v,i,theta,u,t,dx,dy,inc,sens) (
-  large=r>35;
-  over=inside(x-(large?58:33),y-(large?83:58),large?116:66,large?161:115);
+function knob(id,x,y,r,str,lo,hi,home,step,c) local(large,over,n,v,i,theta,u,t,dx,dy,inc,sens,main) (
+  large=r>28;main=r==30;
+  over=main?inside(x-40,y-73,80,146):inside(x-(large?55:30),y-(large?83:58),large?110:60,large?161:115);
   over && clicked ? (
-    mouse_cap&4 ? (updateKnob(id,home);slider_automate(1<<(id-1),1);) :
+    mouse_cap&4 ? (updateKnob(id,home);slider_automate(2^(id-1),1);) :
       (held=id;lastMouse=my;smoothVal=slider(id););
   );
   held==id ? (
@@ -416,15 +674,15 @@ function knob(id,x,y,r,str,lo,hi,home,step,c) local(large,over,n,v,i,theta,u,t,d
       lastMouse=my;
       v=floor(smoothVal/step+.5)*step;
       v!=slider(id)?updateKnob(id,v);
-    ) : (slider_automate(1<<(id-1),1);held=0;);
+    ) : (slider_automate(2^(id-1),1);held=0;);
   );
   over && mouse_wheel ? (
     inc=mouse_cap&8?step:max(step,floor(.01*(hi-lo)/step+.5)*step);
     updateKnob(id,max(lo,min(hi,slider(id)+sign(mouse_wheel)*inc)));
-    slider_automate(1<<(id-1),1);mouse_wheel=0;
+    slider_automate(2^(id-1),1);mouse_wheel=0;
   );
   v=slider(id);n=(v-lo)/(hi-lo);theta=(.75+n*1.5)*$pi;
-  label(x-42,y-(large?83:59),84,20,str,large?15:13,over?c:large?paper:dim);
+  label(x-42,y-(main?71:large?83:59),84,20,str,main?13:large?15:13,over?c:large?paper:dim);
   dot(x,y+r*.10,r*.94,0x0b0e12);
   dot(x,y,r*.923,0x333538);dot(x,y,r*.895,0x060709);
   dot(x,y,r*.838,0x484b4c);dot(x,y,r*.808,0x18191b);
@@ -444,79 +702,437 @@ function knob(id,x,y,r,str,lo,hi,home,step,c) local(large,over,n,v,i,theta,u,t,d
   arcLine(x,y,r*.98,0,1,1.6,0x454a4f);
   arcLine(x,y,r*.98,lo<0?-lo/(hi-lo):0,n,r*.035+1.32,c);
   large && lo==0 ? (
-    i=0;loop(6,
-      u=(.75+.30*i)*$pi;
-      sprintf(#tick,"%d",i*2);label(x+(r+12)*cos(u)-9,y+(r+12)*sin(u)-8,18,16,#tick,12,dim);
+    i=0;loop(main?3:6,
+      u=(.75+(main?.75:.30)*i)*$pi;
+      sprintf(#tick,"%d",i*(main?5:2));label(x+(r+(main?8:12))*cos(u)-9,y+(r+(main?8:12))*sin(u)-8,18,16,#tick,main?10:12,dim);
       i+=1;
     );
   );
-  id>=9 && id<=14 ? (
+  (id>=9 && id<=14) || id==19 || id==20 ? (
     v==0 ? strcpy(#value,"Off") : v>=1000 ? sprintf(#value,"%.2f kHz",v/1000) : sprintf(#value,"%d Hz",v);
-  ) : lo<0 ? sprintf(#value,"%.1f dB",v) : sprintf(#value,"%.1f",v);
-  label(x-43,y+(large?49:34),86,22,#value,large?16:12,c);
+  ) : id==33 ? sprintf(#value,"%d Hz",v) : id==35 && v==0 ? strcpy(#value,"Clean") :
+  id>=40 ? sprintf(#value,v>.049?"+%.1f%%":"%.1f%%",v) :
+  lo<0 ? sprintf(#value,"%.1f dB",v) : sprintf(#value,"%.1f",v);
+  label(x-(main?40:large?43:30),y+(main?40:large?49:34),main?80:large?86:60,22,#value,main?14:large?16:11,c);
 );
+function biasReset() local(mask) (
+  slider40=12;slider41=24;slider42=-16;slider43=7.5;slider44=0;
+  mask=31*2^39;sliderchange(mask);slider_automate(mask,1);uiDirty=1;
+);
+function biasKnob(id,x,title,home,c) local(idx,u,b,ref,y,prev) (
+  knob(id,x,160,35,title,-50,50,home,.1,c);
+  box(x-51,231,102,26,0x0f131a);
+  stroke(x-48,244,x+48,244,0x313c4b);stroke(x,232,x,256,0x313c4b);
+  ref=1;loop(2,
+    b=(ref?home:slider(id))/100;idx=-46;
+    loop(93,
+      u=idx/12;
+      y=244-7.5*(id==44?u*powerScale(u,0,b):valve(u,b));
+      idx>-46?stroke(x+idx-1,prev,x+idx,y,ref?0x788696:c);
+      prev=y;idx+=1;
+    );
+    ref=0;
+  );
+);
+function slopeButton(id,x,ink) local(hot,steep) (
+  hot=inside(x-29,433,58,29);
+  hot && clicked ? (updateKnob(id,!slider(id));slider_automate(2^(id-1),1););
+  steep=slider(id);
+  box(x-28,435,56,25,hot?ink:0x425067);
+  box(x-27,436,54,23,steep?0x253040:0x191f29);
+  label(x-28,435,56,25,steep?"12 dB/oct":"6 dB/oct",11,steep?ink:dim);
+);
+// One faceplate, six DundaStrip-style slots per stage. All graph
+// values are stored with the project independently of the native sliders.
+function eqPass(t) (t==1 || t==3;);
+function eqQ(t) (t==0 ? 1 : sqrt(.5););
+function pickKind(f,below) (f<100?(below?1:2):f>10000?(below?3:4):0;);
+function kindName(t) (t==0?"Bell":t==1?"High-pass":t==2?"Low shelf":t==3?"Low-pass":"High shelf";);
+function eqInk(n) (n==0?mint:n==1?gold:n==2?ice:0xba9dff;);
+function graphX(hz) (60+268*log10(max(20,hz)/20););
+function graphY(d) (178-2.625*bound(d,-24,24););
+function graphHz(x) (bound(20*10^((x-60)/268),20,20000););
+function graphDb(y) (bound((178-y)/2.625,-24,24););
+function pointY(b) (graphY(eqPass(b[1])?20*log10(b[5]?b[4]:sqrt(.5)):b[3]););
+function markEQ() (uiDirty=1;sliderchange(-1););
+function selectKind(b,t) (
+  abs(b[4]-eqQ(b[1]))<.00001 ? b[4]=eqQ(t);
+  b[1]=t;markEQ();
+);
+function eqCut(st) (st==0?19:7+2*st;);
+function warp(f) (tan($pi*min(.47,f/(4*fs))););
+function eqPlotSetup(st) local(j,b) (
+  plotStage=st;plotID=eqCut(st);plotHP=warp(max(5,slider(plotID)));plotLP=warp(max(100,slider(plotID+1)));
+  j=0;memset(4096,0,96);
+  loop(6,b=eqData+4+36*st+6*j;b[0]?tuneEQ(b,4096+16*j);j+=1;);
+);
+function eqResponse(f) local(w,r,r2,a,t,p,c,i) (
+  w=warp(f);p=1;
+  slider(plotID)>0 ? (r=(plotHP/w)^2;p/=1+(slider(22+plotStage*2)?r*r:r););
+  slider(plotID+1)>0 ? (r=(w/plotLP)^2;p/=1+(slider(23+plotStage*2)?r*r:r););
+  dotted=10*log10(max(.000000000001,p));
+  !plotStage && slider30 ? (
+    r=(w/warp(180))^2;p*=(db(2*slider31)+r)/(1+r);
+    r=w/warp(slider33);t=(1-r*r)/(1.25*r);p*=(t*t+db(2*slider32))/(t*t+1);
+    r=(w/warp(2600))^2;p*=(1+db(2*slider34)*r)/(1+r);
+  );
+  c=4096;
+  loop(12,
+    c[0]>0 ? (
+      r=w*(1-c[0])/c[0];r2=r*r;
+      c[5] ? p*=(c[5]>0?1:r2)/(1+r2) : (
+        a=1+c[2]-(1+c[4])*r2;t=(c[1]+c[3])*r;
+        p*=(a*a+t*t)/((1-r2)^2+(c[1]*r)^2);
+      );
+    );
+    c+=8;
+  );
+  10*log10(max(.000000000001,p));
+);
+function stageHeader(x,w,st,str,c) local(i,z,h,prev) (
+  label(x,289,w-57,24,str,st==0?12:14,c);
+  z=x+w-56;
+  eqData[st]?c=dim;
+  box(z,289,52,24,graphPage==st+1?c:0x425067);
+  box(z+1,290,50,22,graphPage==st+1?0x253040:0x11161d);
+  label(z,289,24,24,"EQ",11,c);
+  eqPlotSetup(st);i=0;
+  loop(25,h=301-.43*bound(eqResponse(20*1000^(i/24)),-16,16);
+    i?stroke(z+i+22,prev,z+i+23,h,c);prev=h;i+=1;);
+  clicked && inside(x,285,w,29) ? (
+    graphPage=graphPage==st+1?0:st+1;graphDrag=0;gTyping=0;
+  );
+);
+function eqField(x,w,b,field,text,ink) local(hot,now,n,delta) (
+  hot=inside(x,72,w,28);
+  box(x,72,w,28,hot?ink:0x354459);box(x+1,73,w-2,26,0x10161e);
+  hot && (clicked || rightClick) && field ? (
+    now=time_precise();
+    rightClick || (lastField==field && now-lastPress<.36) ? (
+      gTyping=field;strcpy(#number,"");
+    ) : mouse_cap&4 ? (
+      n=floor((b-eqData-4)/6)%6;
+      b[field]=field==2?(n==0?70:n==1?200:n==2?600:n==3?1800:n==4?5000:12000):field==3?0:eqQ(b[1]);markEQ();
+    ) : (graphDrag=2;editField=field;gyLast=my;gxLast=mx;);
+    lastPress=now;lastField=field;
+  );
+  hot && mouse_wheel && field ? (
+    delta=(mouse_cap&8?.003:.02)*mouse_wheel/120;
+    b[field]=field==2?bound(b[2]*1000^delta,20,20000):field==3?bound(b[3]+48*delta,-24,24):bound(b[4]*48^delta,.25,12);
+    markEQ();mouse_wheel=0;
+  );
+  gTyping==field && field ? (sprintf(#shown,"%s|",#number);label(x,72,w,28,#shown,12,paper);):
+    label(x,72,w,28,text,12,ink);
+);
+function eqPoint(x,y,str,c,selected) (
+  selected?dot(x,y,12,0x415262);
+  dot(x,y,9,c);dot(x,y,7.6,selected?c:0x141b25);
+  label(x-10,y-10,20,20,str,11,selected?0x0f131a:c);
+);
+function eqVertical(b,fine,dy) local(pass,qmove) (
+  pass=eqPass(b[1]);qmove=pass || (mouse_cap&4);
+  qmove ? (
+    (!pass||b[5]) ? b[4]=bound(b[4]*(pass?10^(dy*fine/52.5):48^(dy*fine/126)),.25,12);
+  ) : b[3]=bound(b[3]+dy*fine/2.625,-24,24);
+);
+function drawEQ(st) local(sel,b,base,hit,j,u,t,ink,c,pass,hasQ,dx,dy,fine,now,step,i,x,y,last,choice,idx,px,py,k,ch,val,add,edgeClick,field) (
+  ink=eqInk(st);c=eqData[st]?dim:ink;
+  sel=4200[st];base=eqData+4+36*st;b=base+6*sel;
+  box(15,65,876,206,0x191f29);box(24,106,858,158,0x0f151e);
+  button(25,70,88,32,st==0?"Input > A":st==1?"A > B":st==2?"B > C":"C > D",!eqData[st]) ? (
+    eqData[st]=!eqData[st];markEQ();
+  );
+  j=0;hit=-1;
+  loop(6,
+    u=base+j*6;x=134+j*25;sprintf(#idx,"%d",j+1);
+    eqPoint(x,86,#idx,u[0] || sel==j?c:dim,sel==j);
+    clicked && inside(x-11,74,22,24) ? (sel=j;gTyping=0;);
+    j+=1;
+  );
+  b=base+6*sel;
+  button(276,70,42,32,b[0]?"On":"Off",b[0])?(b[0]=!b[0];markEQ(););
+  button(324,70,100,32,kindName(b[1]),0)?(
+    gfx_x=ox+324*sc;gfx_y=oy+102*sc;
+    choice=gfx_showmenu("Bell|High-pass|Low shelf|Low-pass|High shelf");
+    choice?selectKind(b,choice-1);
+  );
+  pass=eqPass(b[1]);hasQ=!pass||b[5]>0;
+  sprintf(#ef,"%.0f Hz",b[2]);eqField(429,81,b,2,#ef,c);
+  pass ? (
+    sprintf(#ef,"%d dB/oct",6+6*b[5]);
+    button(515,70,92,32,#ef,0)?(
+      mouse_cap&4 ? (b[5]=1;markEQ();) : (
+        gfx_x=ox+515*sc;gfx_y=oy+102*sc;
+        choice=gfx_showmenu("6 dB/oct|12 dB/oct|18 dB/oct|24 dB/oct");
+        choice?(b[5]=choice-1;markEQ(););
+      );
+    );
+    inside(515,70,92,32)&&mouse_wheel?(b[5]=bound(b[5]+sign(mouse_wheel),0,3);markEQ();mouse_wheel=0;);
+  ) : (sprintf(#ef,"%.1f dB",b[3]);eqField(515,92,b,3,#ef,c););
+  sprintf(#ef,"Q %.2f",b[4]);eqField(612,65,b,hasQ?4:0,hasQ?#ef:"Q -",c);
+  label(682,70,81,32,"... Cuts",12,ice);
+  button(768,70,56,32,"Reset",0)?(emptyEQ(st);sel=0;markEQ(););
+  button(829,70,54,32,"Close",0)?(graphPage=0;gTyping=0;);
+  i=-24;loop(9,
+    y=graphY(i);stroke(60,y,864,y,i==0?0x526176:0x273240);
+    sprintf(#dbs,"%d",i);label(25,y-7,32,14,#dbs,10,dim);i+=6;
+  );
+  i=0;loop(10,
+    x=60+i*268/3;stroke(x,115,x,241,0x344251);i+=1;
+  );
+  i=0;loop(11,
+    u=i%3;val=(u==0?20:u==1?50:100)*10^floor(i/3);
+    val<=20000 ? (
+      x=graphX(val);stroke(x,115,x,241,0x2c3746);
+      val>=1000?sprintf(#f,"%dk",val/1000):sprintf(#f,"%d",val);
+      label(x-17,244,34,16,#f,11,dim);
+    );
+    i+=1;
+  );
+  eqPlotSetup(st);i=0;loop(403,
+    x=60+i*2;y=graphY(eqResponse(graphHz(x)));
+    i?(stroke(x-2,last,x,y,c);stroke(x-2,last+1,x,y+1,c););
+    i%3==0?dot(x,graphY(dotted),.9,ice);
+    last=y;i+=1;
+  );
+  j=0;loop(2,
+    idx=eqCut(st)+j;
+    slider(idx)>0 ? (
+      x=graphX(slider(idx));eqPoint(x,232,j?"H":"L",ice,0);
+      inside(x-9,223,18,18)?hit=idx+6;
+    );
+    j+=1;
+  );
+  st==0 && slider30 ? (
+    j=0;loop(3,
+      idx=j==0?31:j==1?33:34;
+      x=graphX(j==0?180:j==1?slider33:2600);y=graphY(j==1?slider32:slider(idx));
+      eqPoint(x,y,"P",gold,0);inside(x-9,y-9,18,18)?hit=6+idx;
+      j+=1;
+    );
+  );
+  i=1;loop(6,
+    j=(sel+i)%6;u=base+6*j;
+    u[0]?(
+      x=graphX(u[2]);y=pointY(u);sprintf(#idx,"%d",j+1);
+      eqPoint(x,y,#idx,c,j==sel);
+      inside(x-10,y-10,20,20)?hit=j;
+    );i+=1;
+  );
+  hit>=6 && rightClick ? (idx=hit-6;idx==33?idx=32;updateKnob(idx,0);slider_automate(2^(idx-1),1););
+  graphHot=inside(60,115,805,127);edgeClick=graphHot && hit<0;
+  edgeClick ? (
+    t=pickKind(graphHz(mx),my>178);
+    sprintf(#graphTip,"Click to add %s     %.0f Hz     %.1f dB",kindName(t),graphHz(mx),eqResponse(graphHz(mx)));
+  ) : strcpy(#graphTip,"Drag a point. Ctrl-drag or scroll for Q. Right-click to disable. Dotted line shows cuts.");
+  now=time_precise();
+  !graphDrag && hit>=0 && hit<6 && (rightClick || mouse_wheel) ? (
+    sel=hit;b=base+6*sel;
+    rightClick ? b[0]=0 : (
+      step=(mouse_cap&8?.003:.02)*mouse_wheel/120;
+      (mouse_cap&4) && !eqPass(b[1]) ? b[3]=bound(b[3]+48*step,-24,24) :
+        !eqPass(b[1]) || b[5]>0 ? b[4]=bound(b[4]*48^step,.25,12);
+      mouse_wheel=0;
+    );
+    markEQ();
+  );
+  clicked && (graphHot || hit>=0) ? (
+    gTyping=0;add=0;
+    hit<0 ? (
+      j=0;loop(6,!base[6*j] && hit<0?hit=j;j+=1;);
+      hit>=0 ? (
+        b=base+hit*6;b[2]=graphHz(mx);t=pickKind(b[2],my>178);
+        b[1]=t;b[3]=eqPass(t)?0:graphDb(my);b[4]=eqQ(t);b[5]=1;b[0]=1;
+        add=1;markEQ();
+      );
+    );
+    hit>=6 ? (graphDrag=3;linked=hit-6;) : hit>=0 ? (
+      sel=hit;b=base+sel*6;
+      !add && lastNode==b && now-nodeTime<.35 && !lastAdded ? (gTyping=2;strcpy(#number,"");) : graphDrag=1;
+      lastNode=b;nodeTime=now;lastAdded=add;
+    );
+    gxLast=mx;gyLast=my;axis=0;altStart=mouse_cap&16;ctrlStart=mouse_cap&4;
+  );
+  fine=mouse_cap&8?.15:1;
+  graphDrag ? (
+    dx=mx-gxLast;dy=gyLast-my;
+    !(mouse_cap&1) ? (
+      graphDrag==1 && altStart ? (ctrlStart ? selectKind(b,(b[1]+1)%5) : (b[0]=0;markEQ();););
+      graphDrag==3 ? (slider_automate(2^(linked-1),1);linked==33?slider_automate(2^31,1););
+      graphDrag=0;
+    ) : (dx||dy) ? (
+      !(mouse_cap&16)?(axis=0;altStart=0;):!axis && (!altStart||dx*dx+dy*dy>=9)?(axis=abs(dx)>abs(dy)?1:2;altStart=0;);
+      !altStart ? (
+        axis==1?dy=0:axis==2?dx=0;
+        graphDrag==1 ? (
+          b[2]=bound(b[2]*10^(dx*fine/268),20,20000);eqVertical(b,fine,dy);markEQ();
+        ) : graphDrag==2 ? (
+          editField==2?b[2]=bound(b[2]*1000^(dy*fine/165),20,20000):
+          editField==3?b[3]=bound(b[3]+48*dy*fine/165,-24,24):
+          b[4]=bound(b[4]*48^(dy*fine/165),.25,12);
+          markEQ();
+        ) : (
+          linked==31 || linked==34 ? updateKnob(linked,bound(slider(linked)+dy*fine/2.625,-12,12)) :
+          linked==33 ? (updateKnob(33,bound(slider33*10^(dx*fine/268),250,2000));updateKnob(32,bound(slider32+dy*fine/2.625,-12,12));) :
+          updateKnob(linked,bound(slider(linked)*10^(dx*fine/268),0,linked==eqCut(st)?450:18000));
+        );
+        gxLast=mx;gyLast=my;
+      );
+    );
+  );
+  ch=gfx_getchar();
+  gTyping ? (
+    ch==27 ? gTyping=0 : ch==8 ? str_setlen(#number,max(0,strlen(#number)-1)) :
+    ch==13||ch==9 ? (
+      match("%f",#number,val)||match("%fk",#number,val)||match("%fK",#number,val) ? (
+        idx=str_getchar(#number,strlen(#number)-1);idx==107 || idx==75 ? val*=1000;
+        b[gTyping]=gTyping==2?bound(val,20,20000):gTyping==3?bound(val,-24,24):bound(val,.25,12);
+        markEQ();
+      );
+      gTyping=ch==9?(gTyping==2 && !pass?3:gTyping!=4 && hasQ?4:2):0;strcpy(#number,"");
+    ) : ((ch>=48&&ch<=57)||ch==45||ch==46||ch==107||ch==75) && strlen(#number)<9 ? str_setchar(#number,strlen(#number),ch);
+  ) : ch==6579564 ? (b[0]=0;markEQ();) : ch==27 ? graphPage=0;
+  4200[st]=sel;
+);
+
 function pair(x,str,id,low,high,c) (
-  box(x,285,209,150,0x191f29);box(x+8,285,193,2,c);
-  label(x,289,209,24,str,15,c);
-  knob(id,x+36,374,27,"Low cut",0,450,low,5,c);
-  knob(id+1,x+104,374,27,"High cut",0,18000,high,100,c);
-  knob(16+(id-9)/2,x+172,374,27,"Gain",-24,12,0,.1,c);
+  box(x,285,184,180,0x191f29);box(x+8,285,168,2,c);
+  stageHeader(x,184,1+(id-9)/2,str,c);
+  knob(id,x+32,374,27,"Low cut",0,450,low,5,c);
+  knob(id+1,x+92,374,27,"High cut",0,18000,high,100,c);
+  knob(16+(id-9)/2,x+152,374,27,"Gain",-24,12,0,.1,c);
+  slopeButton(24+id-9,x+32,c);slopeButton(25+id-9,x+92,c);
 );
 function meter(y,str,peak) local(i,n) (
   label(177,y-3,43,18,str,12,dim);
   n=max(0,min(40,40+20*log10(max(0.00001,peak))));
   i=0;loop(40,
-    box(224+i*4.5,y,3.5,11,i<n?(i>=39?0xff6756:i>=33?gold:mint):0x2b3643);
+    box(224+i*3,y,2.3,11,i<n?(i>=39?0xff6756:i>=33?gold:mint):0x2b3643);
     i+=1;
   );
 );
-sc=max(.1,min(gfx_w/906,gfx_h/476));ox=(gfx_w-906*sc)/2;oy=(gfx_h-476*sc)/2;
+sc=max(.1,min(gfx_w/906,gfx_h/506));ox=(gfx_w-906*sc)/2;oy=(gfx_h-506*sc)/2;
 mx=(mouse_x-ox)/sc;my=(mouse_y-oy)/sc;
+rightClick=(mouse_cap&2) && !(previous&2);
 clicked=(mouse_cap&1) && !(previous&1);previous=mouse_cap;
 mint=0x60e8c4;ice=0x77bffc;gold=0xffb962;paper=0xeef4f9;dim=0xa4b2c4;
 colour(0x0f131a);gfx_rect(0,0,gfx_w,gfx_h);
 label(4,5,167,31,"DundasAmp",25,paper);label(7,35,162,18,"D U N D A S   D S P",11,mint);
 meter(15,"IN",uiIn);meter(34,"OUT",uiOut);uiIn*=.84;uiOut*=.84;
-button(431,14,61,32,"Clean",slider1==0)?updateKnob(1,0);
-button(496,14,61,32,"Tight",slider1==1)?updateKnob(1,1);
-button(561,14,61,32,"Unity",slider1==2)?updateKnob(1,2);
-button(645,14,126,32,"Tight rhythm",0) ? (
-  slider1=1;slider2=0;slider3=7;slider4=4;slider5=5;slider6=5.5;slider7=-12;
-  slider9=150;slider10=8500;slider11=105;slider12=6800;slider13=55;slider14=10500;
-  slider15=5;slider16=slider17=slider18=0;sliderchange(262015);slider_automate(262015);uiDirty=1;
+button(360,14,66,32,"Clean",slider1==0)?updateKnob(1,0);
+button(430,14,71,32,"Crunch",slider1==2)?updateKnob(1,2);
+button(505,14,92,32,"High Gain",slider1==1)?updateKnob(1,1);
+recall=0;
+button(607,14,78,32,(graphPage||showPedal)?"Amp":"Pedal",showPedal && !graphPage)?(
+  showPedal=!graphPage && !showPedal;showBias=graphPage=gTyping=graphDrag=0;
 );
-button(776,14,115,32,"Open clean",0) ? (
-  slider1=0;slider2=0;slider3=3;slider4=slider5=slider6=5;slider7=-3;
-  slider9=45;slider10=12000;slider11=30;slider12=10500;slider13=20;slider14=13000;
-  slider15=5;slider16=slider17=slider18=0;sliderchange(262015);slider_automate(262015);uiDirty=1;
+dot(616,30,3,slider30?mint:dim);
+button(690,14,62,32,showBias && !graphPage?"Amp":"Bias",showBias && !graphPage)?(
+  showBias=graphPage || !showBias;showPedal=graphPage=gTyping=graphDrag=0;
 );
+button(757,14,86,32,"Presets...",0) ? (
+  gfx_x=ox+757*sc;gfx_y=oy+46*sc;
+  recall=gfx_showmenu("Open clean|Classic rock|Tight rhythm|Cranked");
+);
+recall ? (
+  slider2=slider16=slider17=slider18=slider19=slider20=0;
+  slider37=slider39=0;slider38=4;biasReset();
+  recall==1 ? (
+    slider1=0;slider3=3;slider4=slider5=slider6=slider15=5;slider7=-3;
+    slider9=45;slider10=12000;slider11=30;slider12=10500;slider13=20;slider14=13000;
+  ) : recall==2 || recall==4 ? (
+    slider1=2;slider3=5;slider4=4.5;slider5=6.5;slider6=5;slider7=-8;slider15=4.5;
+    slider9=85;slider10=9500;slider11=55;slider12=7200;slider13=35;slider14=11000;
+    slider19=70;slider20=8000;
+    recall==4?(slider3=3;slider37=8;slider38=6;slider39=3;);
+  ) : (
+    slider1=1;slider3=7;slider4=4;slider5=5;slider6=5.5;slider7=-12;slider15=5;
+    slider9=150;slider10=8500;slider11=105;slider12=6800;slider13=55;slider14=10500;
+  );
+  // Recall gentle slopes and leave IR enable and power unchanged.
+  slider22=slider23=slider24=slider25=slider26=slider27=slider28=slider29=0;
+  mask=536870911-1048576-128+7*2^36;
+  sliderchange(mask);slider_automate(mask);uiDirty=1;
+);
+inside(850,12,44,36) && clicked ? (updateKnob(21,!slider21);slider_automate(1048576,1););
+powerInk=slider21?0xff827e:mint;
+dot(872,30,16,0x253040);
+colour(powerInk);gfx_circle(ox+872*sc,oy+31*sc,9*sc,0,1);
+box(868,19,8,6,0x253040);box(871,18,2,13,powerInk);
+graphPage ? drawEQ(graphPage-1) : (
 box(15,65,876,206,0x363e49);box(16,66,874,204,0x171c24);
 box(24,75,858,185,0x272d35);box(24,73,858,2,0xc9a974);box(24,260,858,2,0xc9a974);
-knob(2,99,169,39,"INPUT",-24,24,0,.1,mint);
-knob(3,217,169,39,"DRIVE",0,10,7,.1,gold);
-knob(4,335,169,39,"BASS",0,10,4,.1,ice);
-knob(5,453,169,39,"MID",0,10,5,.1,ice);
-knob(6,571,169,39,"TREBLE",0,10,5.5,.1,ice);
-knob(15,689,169,39,"PRESENCE",0,10,5,.1,0xba9dff);
-knob(7,807,169,39,"OUTPUT",-36,6,-12,.1,mint);
-pair(15,"Stage A  >  B",9,150,8500,gold);pair(234,"Stage B  >  C",11,105,6800,ice);
-pair(453,"Stage C  >  D",13,55,10500,0xba9dff);
-box(672,285,219,150,0x191f29);box(680,285,203,2,mint);
-label(672,289,219,25,"Impulse response",15,mint);
+showBias ? (
+  label(51,98,136,24,"STAGE BIAS",15,mint);
+  label(45,130,148,18,"Choose which side",13,dim);
+  label(45,148,148,18,"clips first.",13,dim);
+  button(61,191,116,32,"Defaults",slider40==12 && slider41==24 && slider42==-16 && slider43==7.5 && slider44==0)?biasReset();
+  box(195,94,1,149,0x465365);box(724,94,1,149,0x465365);
+  biasKnob(40,262,"STAGE A",12,mint);
+  biasKnob(41,394,"STAGE B",24,gold);
+  biasKnob(42,526,"STAGE C",-16,ice);
+  biasKnob(43,658,"STAGE D",7.5,0xba9dff);
+  biasKnob(44,790,"POWER AMP",0,0xba9dff);
+) : showPedal ? (
+  label(52,91,126,25,"INPUT PEDAL",15,mint);
+  button(62,124,106,32,slider30?"On":"Off",slider30)?(updateKnob(30,!slider30);slider_automate(2^29,1););
+  midPush=button(62,164,106,32,"Mid boost",0);
+  resetPedal=button(62,204,106,32,"Reset",0);
+  midPush || resetPedal ? (
+    slider30=midPush;slider31=midPush?-4:0;slider32=midPush?4:0;slider33=midPush?850:800;
+    slider34=midPush?-1:0;slider35=midPush?1.5:0;slider36=midPush?5:0;
+    mask=2^36-2^29;sliderchange(mask);slider_automate(mask);slider_automate(mask,1);uiDirty=1;
+  );
+  stroke(190,96,190,235,0x425067);
+  knob(31,249,169,39,"BASS",-12,12,0,.1,ice);
+  knob(32,360,169,39,"MID",-12,12,0,.1,ice);
+  knob(33,471,169,39,"MID FREQ",250,2000,800,5,ice);
+  knob(34,582,169,39,"TREBLE",-12,12,0,.1,ice);
+  stroke(637,96,637,235,0x425067);
+  knob(35,693,169,39,"DRIVE",0,10,0,.1,gold);
+  knob(36,804,169,39,"LEVEL",-12,18,0,.1,mint);
+) : (
+label(52,80,380,19,"P R E A M P",11,ice);
+label(459,80,298,19,"P O W E R   A M P",11,0xba9dff);
+label(780,80,80,19,"T R I M",11,mint);
+stroke(446,87,446,242,0x425067);stroke(775,87,775,242,0x425067);
+knob(2,82,172,30,"INPUT",-24,24,0,.1,mint);
+knob(3,162,172,30,"DRIVE",0,10,7,.1,gold);
+knob(4,242,172,30,"BASS",0,10,4,.1,ice);
+knob(5,322,172,30,"MID",0,10,5,.1,ice);
+knob(6,402,172,30,"TREBLE",0,10,5.5,.1,ice);
+knob(37,490,172,30,"MASTER",0,10,0,.1,0xba9dff);
+knob(38,570,172,30,"SAG",0,10,4,.1,0xba9dff);
+knob(39,650,172,30,"DEPTH",0,10,0,.1,0xba9dff);
+knob(15,730,172,30,"PRESENCE",0,10,5,.1,0xba9dff);
+knob(7,820,172,30,"OUTPUT",-36,6,-12,.1,mint);
+);
+);
+box(15,285,132,180,0x191f29);box(23,285,116,2,mint);
+stageHeader(15,132,0,"Input > A",mint);
+knob(19,49,374,27,"Low cut",0,450,0,5,mint);
+knob(20,113,374,27,"High cut",0,18000,0,100,mint);
+slopeButton(22,49,mint);slopeButton(23,113,mint);
+pair(155,"Stage A  >  B",9,150,8500,gold);pair(347,"Stage B  >  C",11,105,6800,ice);
+pair(539,"Stage C  >  D",13,55,10500,0xba9dff);
+box(731,285,160,180,0x191f29);box(739,285,144,2,mint);
+label(731,289,160,25,"IR loader",15,mint);
 !pending && gfx_getdropfile(0,#dropped) ? (
   gfx_getdropfile(-1);stageFile(#dropped);
   pending ? (updateKnob(8,1);sliderchange(-1););
 );
-box(683,318,197,63,0x0b1016);
-loadError ? strcpy(#title,"Invalid IR. Settings kept.") :
-  irFrames>0 ? strcpy(#title,#irName) : strcpy(#title,"Drop a WAV here");
-label(684,323,195,22,#title,14,loadError?0xff827e:paper);
-irFrames>0 ? sprintf(#detail,"%s   %d Hz   %.1f ms%s",irChannels==1?"Mono":"Stereo",irRate,
-  1000*irFrames/irRate,irCut?" (cut)":"") : strcpy(#detail,"Raw amp until loaded");
-label(684,349,195,22,#detail,12,dim);
-button(683,391,94,32,slider8?"IR on":"IR off",slider8 && irFrames>0)?updateKnob(8,!slider8);
-button(786,391,94,32,"Clear IR",0) && !pending ? (pending=2;loadError=0;sliderchange(-1););
-label(8,445,730,22,slider1==2?"Unity passes the original input. Choose Clean or Tight for amp processing.":
-  "Drag to adjust. Shift for fine tuning, Ctrl-click to reset. Turn a filter to 0 to switch it off.",13,dim);
-button(750,441,141,29,"Native sliders",nativeOn) ? (nativeOn=!nativeOn;slider_show(262143,nativeOn););
+box(740,318,142,95,0x0b1016);
+loadError ? strcpy(#title,"Invalid WAV") :
+  irFrames>0 ? strcpy_substr(#title,#irName,0,17) : strcpy(#title,"Drop a WAV here");
+label(741,332,140,22,#title,13,loadError?0xff827e:paper);
+irFrames>0 ? sprintf(#detail,"%s   %.1f kHz   %.1f ms%s",irChannels==1?"Mono":"Stereo",irRate/1000,
+  1000*irFrames/irRate,irCut?"*":"") : strcpy(#detail,"Raw amp until loaded");
+label(741,365,140,22,#detail,11,dim);
+button(740,423,70,32,slider8?"IR on":"IR off",slider8 && irFrames>0)?updateKnob(8,!slider8);
+button(814,423,68,32,"Clear",0) && !pending ? (pending=2;loadError=0;sliderchange(-1););
+label(8,475,730,22,slider21?"Bypassed. Click power to hear the amp.":
+  graphPage?#graphTip:showBias?"Positive bias gives positive peaks more room. Raise Master to hear power amp bias.":!showPedal && inside(450,80,323,170)?"Master matches levels. Raise it to hear Sag. Depth adds low resonance and Presence shapes attack.":
+  showPedal?"Input low cut > Pedal EQ > Drive > Level > Input high cut > Amp. Set Drive to 0 for clean boost.":
+  "Drag to adjust. Shift for fine tuning, Ctrl-click to reset. Click dB/oct to switch slope.",13,dim);
+button(750,471,141,29,"Native sliders",nativeOn) ? (nativeOn=!nativeOn;slider_show(2^44-1,nativeOn););
 mouse_wheel=0;

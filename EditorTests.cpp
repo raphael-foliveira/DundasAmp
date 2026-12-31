@@ -36,12 +36,12 @@ int wmain(int argc,wchar_t** argv){
           c->queryInterface(IEditController::iid,(void**)&ctl)==kResultOk,"interfaces");
     check(audio->getLatencySamples()==20 && ctl->getParameterCount()==parameterCount,"delay and controls");
     auto view=ctl->createView(ViewType::kEditor);
-    HWND parent=CreateWindowExW(0,L"STATIC",L"Host",WS_POPUP,0,0,1040,526,nullptr,nullptr,nullptr,nullptr);
+    HWND parent=CreateWindowExW(0,L"STATIC",L"Host",WS_POPUP,0,0,1040,554,nullptr,nullptr,nullptr,nullptr);
     check(parent && view && view->attached(parent,kPlatformTypeHWND)==kResultOk,"attach");
     auto child=GetWindow(parent,GW_CHILD);check(child,"child");
     auto draw=[&](const wchar_t* path=nullptr){
         SendMessageW(child,WM_TIMER,1,0);
-        Gdiplus::Bitmap image(1040,526,PixelFormat32bppRGB);
+        Gdiplus::Bitmap image(1040,554,PixelFormat32bppRGB);
         {Gdiplus::Graphics g(&image);auto dc=g.GetHDC();
         SendMessageW(child,WM_PRINTCLIENT,WPARAM(dc),PRF_CLIENT);
         g.ReleaseHDC(dc);}
@@ -74,42 +74,129 @@ int wmain(int argc,wchar_t** argv){
         SendMessageW(child,WM_LBUTTONDOWN,mods,MAKELPARAM(x,y));
         SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(x,y));draw();
     };
+    click(730,36); // Bias
+    if(argc>7)draw(argv[7]);
+    for(int id=biasA;id<=powerBias;id++)ctl->setParamNormalized(id,.28);
+    draw();click(115,190);
+    for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==.28,"hint leaves bias untouched");
+    check(run(24000)!=raw,"bias affects audio");audio->setProcessing(false);
+    click(115,233);
+    for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==defaults[id],"factory bias");
+    check(run(24000)==raw,"original voicing");audio->setProcessing(false);
+    for(int j=0;j<5;j++){
+        int x=262+132*j,id=biasA+j;
+        SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(x,171));
+        for(char a:std::string("-32.5\r"))SendMessageW(child,WM_CHAR,a,0);
+        check(std::abs(plain(id,ctl->getParamNormalized(id))+32.5)<.001,"signed bias entry");
+        click(x,171,MK_CONTROL);check(ctl->getParamNormalized(id)==defaults[id],"bias ctrl reset");
+    }
+    ctl->setParamNormalized(biasA,.28);draw();
+    click(110,333);click(855,102);click(115,233);
+    check(ctl->getParamNormalized(biasA)==defaults[biasA],"return from graph to bias");
+    click(730,36); // Amp
+    click(110,333);
+    auto point=[&](int x,int y,int n,int type){
+        click(x,y);
+        int b=slot(0,n);
+        check(ctl->getParamNormalized(b)==1 && plain(b+bandKind,ctl->getParamNormalized(b+bandKind))==type,"placement");
+        check(std::abs(plain(b+bandQ,ctl->getParamNormalized(b+bandQ))-initialQ(type))<1.e-7,"default Q");
+        check(plain(b+bandSlope,ctl->getParamNormalized(b+bandSlope))==1,"default slope");
+    };
+    point(132,170,0,LowShelf);point(196,240,1,HighPass);
+    point(364,228,2,Bell);point(557,201,3,Bell);
+    point(814,189,4,HighShelf);point(852,243,5,LowPass);
+    check(placement(100,true)==Bell && placement(10000,false)==Bell,"threshold inclusivity");
+    click(410,180);check(ctl->getParamNormalized(slot(0,5))==1,"full graph");
+    SendMessageW(child,WM_RBUTTONDOWN,0,MAKELPARAM(364,228));draw();
+    check(ctl->getParamNormalized(slot(0,2))==0,"right click");
+    point(447,167,2,Bell);
+    click(777+21,102);
+    check(run(24000)==raw,"graph reset");audio->setProcessing(false);
+    SendMessageW(child,WM_LBUTTONDOWN,0,MAKELPARAM(110,156));
+    SendMessageW(child,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(467,186));
+    SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(467,186));draw();
+    check(plain(slot(0,0)+bandKind,ctl->getParamNormalized(slot(0,0)+bandKind))==LowShelf,"drag preserves shape");
+    click(799,102);click(310,333);
+    click(161,230);click(324,218);click(505,172);click(704,190);
+    check(ctl->getParamNormalized(slot(1,3))==1 && ctl->getParamNormalized(slot(0,0))==0,"stage selection");
+    if(argc>6)draw(argv[6]);
+    auto graphAudio=run(24000);audio->setProcessing(false);check(graphAudio!=raw,"audible EQ");
+    auto eqState=owned(new MemoryStream);c->getState(eqState);
+    click(798,102);check(run(24000)==raw,"reset just one EQ");audio->setProcessing(false);
+    eqState->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(eqState)==kResultOk && run(24000)==graphAudio,"graph save and restore");
+    audio->setProcessing(false);draw();click(798,102);click(855,102);
+    click(664,35);click(120,201);
+    check(ctl->getParamNormalized(pedalOn)==1 && plain(pedalFreq,ctl->getParamNormalized(pedalFreq))==850,"mid boost");
+    auto driven=run(24000);audio->setProcessing(false);
+    check(driven!=raw,"active pedal");
+    if(argc>5)draw(argv[5]);
+    click(120,160);check(run(24000)==raw,"pedal bypass");audio->setProcessing(false);
+    click(120,160);click(664,35);check(run(24000)==driven,"close keeps pedal active");audio->setProcessing(false);
+    click(664,35);click(120,241);
+    for(int id=pedalOn;id<parameterCount;id++)check(ctl->getParamNormalized(id)==defaults[id],"pedal reset");
+    click(664,35);
     click(361,36);check(ctl->getParamNormalized(voice)==0,"Clean");
-    click(448,36);check(ctl->getParamNormalized(voice)==.5,"Tight");
-    SendMessageW(child,WM_LBUTTONDOWN,0,MAKELPARAM(220,194));
-    SendMessageW(child,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(220,174));
-    SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(220,174));
+    click(448,36);check(ctl->getParamNormalized(voice)==1,"Crunch");
+    click(538,36);check(ctl->getParamNormalized(voice)==.5,"High Gain");
+    for(auto id:{inputLow,inputHigh}){
+        int x=id==inputLow?50:114;
+        SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(x,419));
+        for(char key:std::string(id==inputLow?"70\r":"8000\r"))SendMessageW(child,WM_CHAR,key,0);
+        check(std::abs(plain(id,ctl->getParamNormalized(id))-(id==inputLow?70:8000))<.001,"input cuts");
+        click(x,419,MK_CONTROL);check(ctl->getParamNormalized(id)==0,"input cut off");
+    }
+    SendMessageW(child,WM_LBUTTONDOWN,0,MAKELPARAM(165,198));
+    SendMessageW(child,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(165,178));
+    SendMessageW(child,WM_LBUTTONUP,0,MAKELPARAM(165,178));
     check(ctl->getParamNormalized(drive)>.7,"drag");
-    click(220,194,MK_CONTROL);check(ctl->getParamNormalized(drive)==.7,"reset");
-    SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(63,419));
+    click(165,198,MK_CONTROL);check(ctl->getParamNormalized(drive)==.7,"reset");
+    SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(188,419));
     for(char x:std::string("75\r"))SendMessageW(child,WM_CHAR,x,0);
-    check(plain(abLow,ctl->getParamNormalized(abLow))==75,"type Hz");click(63,419,MK_CONTROL);
-    SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(692,195));
+    check(plain(abLow,ctl->getParamNormalized(abLow))==75,"type Hz");click(188,419,MK_CONTROL);
+    SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(733,198));
     for(char x:std::string("8.5\r"))SendMessageW(child,WM_CHAR,x,0);
     check(std::abs(plain(presence,ctl->getParamNormalized(presence))-8.5)<.001,"presence");
-    click(692,195,MK_CONTROL);check(ctl->getParamNormalized(presence)==.5,"presence reset");
+    click(733,198,MK_CONTROL);check(ctl->getParamNormalized(presence)==.5,"presence reset");
+    for(int i=0;i<3;i++){
+        int x=493+80*i;
+        SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(x,198));
+        for(char a:std::string("8.5\r"))SendMessageW(child,WM_CHAR,a,0);
+        check(std::abs(plain(master+i,ctl->getParamNormalized(master+i))-8.5)<.001,"power control");
+        click(x,198,MK_CONTROL);check(ctl->getParamNormalized(master+i)==defaults[master+i],"power reset");
+    }
     click(966,35);check(ctl->getParamNormalized(bypass)==1,"power");click(966,35);
     for(int i=0;i<3;i++){
-        int x=189+220*i;
+        int x=308+192*i;
         SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(x,419));
         for(char a:std::string("-7.5\r"))SendMessageW(child,WM_CHAR,a,0);
         check(std::abs(plain(abGain+i,ctl->getParamNormalized(abGain+i))+7.5)<.001,"stage edit");
         click(x,419,MK_CONTROL);
         check(ctl->getParamNormalized(abGain+i)==defaults[abGain+i],"stage reset");
     }
+    for(int i=0;i<8;i++){
+        int x=i<2?50+i*64:188+(i/2-1)*192+(i%2)*60;
+        click(x,494);check(ctl->getParamNormalized(inputLowSlope+i)==1,"slope on");
+        click(x,494);check(ctl->getParamNormalized(inputLowSlope+i)==0,"slope off");
+    }
     // Projects saved with previous state layouts have neutral interstage gain.
-    for(int version:{1,2}){
+    for(int version:{1,2,3,4,5,6})for(double oldVoice:{0.,.5,1.}){
         auto state=owned(new MemoryStream);
         state->write(&version,4,nullptr);
-        auto v=defaults;v[presence]=.85;
-        state->write(v.data(),8*(version==1?presence:abGain),nullptr);
+        auto v=defaults;v[presence]=.85;v[voice]=oldVoice;v[abGain]=.15;
+        state->write(v.data(),8*(version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:biasA),nullptr);
         int empty[5]={};state->write(empty,sizeof(empty),nullptr);
         state->seek(0,IBStream::kIBSeekSet,nullptr);
-        ctl->setParamNormalized(abGain,.15);
-        check(c->setState(state)==kResultOk && ctl->getParamNormalized(abGain)==defaults[abGain]
+        ctl->setParamNormalized(inputLow,.6);ctl->setParamNormalized(inputHigh,.8);
+        for(int id=biasA;id<=powerBias;id++)ctl->setParamNormalized(id,.9);
+        check(c->setState(state)==kResultOk && ctl->getParamNormalized(abGain)==(version>=3?.15:defaults[abGain])
+              && ctl->getParamNormalized(voice)==(version<4 && oldVoice==1.?.5:oldVoice)
+              && ctl->getParamNormalized(bypass)==(version<4 && oldVoice==1.?1.:0.)
+              && ctl->getParamNormalized(inputLow)==0 && ctl->getParamNormalized(inputHigh)==0
               && ctl->getParamNormalized(presence)==(version==1?.5:.85),"previous state");
+        for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==defaults[id],"legacy bias defaults");
     }
-    ctl->setParamNormalized(presence,.5);
+    for(int i=0;i<parameterCount;i++)ctl->setParamNormalized(i,defaults[i]);
     // A synthetic stereo response spans the direct path and three FFT partitions.
     const auto folder=std::filesystem::temp_directory_path()/(L"DundasAmp-Fixture-"+std::to_wstring(GetCurrentProcessId()));
     check(std::filesystem::create_directory(folder),"unique fixture folder");
@@ -138,7 +225,7 @@ int wmain(int argc,wchar_t** argv){
     // Capture a second real editor view with redistributed drive and an
     // embedded test IR. Keep the synthetic example independent of user files.
     if(argc>4){
-        for(auto edit:{std::pair<int,double>{abGain,-6.},{bcGain,3.},{cdGain,2.},{presence,6.5},{abLow,185.}})
+        for(auto edit:{std::pair<int,double>{abGain,-6.},{bcGain,3.},{cdGain,2.},{presence,6.5},{abLow,185.},{voice,2.},{inputLow,90.},{inputHigh,8500.},{inputLowSlope,1.},{bcHighSlope,1.},{master,8.},{sag,6.},{depth,3.}})
             ctl->setParamNormalized(edit.first,specs[edit.first].norm(edit.second));
         auto original=path;
         path=folder/L"Studio test.wav";
@@ -155,17 +242,28 @@ int wmain(int argc,wchar_t** argv){
                 wav.write((char*)&x,sizeof(x));
             }
         }
-        drop();run(24000);draw(argv[4]);audio->setProcessing(false);
+        drop();auto custom=run(24000);draw(argv[4]);audio->setProcessing(false);
+        check(custom!=wet,"custom tone");
         std::filesystem::remove(path);path=original;drop();
-        for(int id:{abGain,bcGain,cdGain,presence,abLow})ctl->setParamNormalized(id,defaults[id]);
+        for(int id:{abGain,bcGain,cdGain,presence,abLow,inputLow,inputHigh,voice,inputLowSlope,bcHighSlope,master,sag,depth})ctl->setParamNormalized(id,defaults[id]);
     }
+    auto current=owned(new MemoryStream);
+    for(int id:{voice,inputLow,inputHigh,bcLowSlope,pedalDrive,master,sag,depth,biasA,biasB,biasC,biasD,powerBias})ctl->setParamNormalized(id,(id==voice || id==bcLowSlope)?1.:.4);
+    check(c->getState(current)==kResultOk,"save Crunch");
+    for(int id:{voice,inputLow,inputHigh,bcLowSlope,pedalDrive,master,sag,depth,biasA,biasB,biasC,biasD,powerBias})ctl->setParamNormalized(id,defaults[id]);
+    current->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(current)==kResultOk && ctl->getParamNormalized(voice)==1.
+        && ctl->getParamNormalized(inputLow)==.4 && ctl->getParamNormalized(inputHigh)==.4 && ctl->getParamNormalized(bcLowSlope)==1.
+        && ctl->getParamNormalized(pedalDrive)==.4 && ctl->getParamNormalized(master)==.4 && ctl->getParamNormalized(depth)==.4,"restore Crunch");
+    for(int id=biasA;id<=powerBias;id++)check(ctl->getParamNormalized(id)==.4,"bias recall");
+    for(int id:{voice,inputLow,inputHigh,bcLowSlope,pedalDrive,master,sag,depth,biasA,biasB,biasC,biasD,powerBias})ctl->setParamNormalized(id,defaults[id]);
     auto saved=owned(new MemoryStream);
     check(c->getState(saved)==kResultOk,"state");std::filesystem::remove(path);
     drop();check(run(24000)==wet,"bad IR leaves current response");audio->setProcessing(false);
-    click(839,465);check(run(24000)==raw,"clear");audio->setProcessing(false);
+    click(856,490);check(run(24000)==raw,"clear");audio->setProcessing(false);
     saved->seek(0,IBStream::kIBSeekSet,nullptr);
     check(c->setState(saved)==kResultOk && run(24000)==wet,"embedded recall");audio->setProcessing(false);
-    draw();click(696,333);check(run(24000)==raw,"IR bypass");audio->setProcessing(false);
+    draw();click(750,333);check(run(24000)==raw,"IR bypass");audio->setProcessing(false);
     std::filesystem::remove(folder);
     c->setActive(false);view->removed();view->release();DestroyWindow(parent);
     ctl->release();audio->release();c->terminate();c->release();f->release();quit();FreeLibrary(lib);

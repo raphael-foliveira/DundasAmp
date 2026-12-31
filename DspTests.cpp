@@ -10,7 +10,7 @@ int main(){
     std::mt19937 rng(571);
     std::uniform_real_distribution<double> noise(-.3,.3);
     auto raw=[](Pair x){return x;};
-    for(int mode:{0,1})for(int id=abGain;id<=cdGain;id++)for(double trim:{-24.,0.,12.}){
+    for(int mode:voiceOrder)for(int id=abGain;id<=cdGain;id++)for(double trim:{-24.,0.,12.}){
         Shape a{},b{};
         auto v=defaults;v[voice]=specs[voice].norm(mode);
         a.set(v,48000);v[id]=specs[id].norm(trim);b.set(v,48000);
@@ -19,12 +19,13 @@ int main(){
     }
     for(double rate:{44100.,48000.,96000.,192000.}){
         Engine engine;
-        for(auto id:{voice,bypass}){
-            Values v=defaults;v[id]=1;
+        for(int mode:voiceOrder){
+            Values v=defaults;v[voice]=specs[voice].norm(mode);v[bypass]=1;
+            v[inputLow]=.5;v[inputHigh]=.6;
             engine.reset(rate);engine.set(v);
             for(int i=0;i<1000;i++){
                 auto y=engine.process(Pair{i==0?.99:0.,i==3?-2.:0.},2,raw);
-                check(y[0]==(i==20?.99:0.) && y[1]==(i==23?-2.:0.),"unity impulse");
+                check(y[0]==(i==20?.99:0.) && y[1]==(i==23?-2.:0.),"power bypass");
             }
         }
         engine.reset(rate);engine.set(defaults);
@@ -32,7 +33,14 @@ int main(){
             if(n%127==0){
                 Values v=defaults;
                 for(int i=1;i<bypass;i++)v[i]=double(rng()%2);
-                for(int i=abGain;i<=cdGain;i++)v[i]=double(rng()%2);
+                for(int i=abGain;i<eqBypass;i++)v[i]=double(rng()%2);
+                // Alternate filter types, gains and slopes at audio block boundaries.
+                for(int stage=0;stage<4;stage++){
+                    auto b=slot(stage,0);
+                    v[b]=1;v[b+bandKind]=(rng()%5)/4.;v[b+bandSlope]=(rng()%4)/3.;
+                    v[b+bandDb]=double(rng()%2);v[b+bandHz]=(rng()%2)?.02:.90;
+                }
+                v[voice]=(rng()%3)*.5;
                 v[presence]=double(rng()%2);
                 engine.set(v);
             }
@@ -44,6 +52,83 @@ int main(){
             auto y=engine.process(Pair{0,0},2,raw);
             if(i>rate*1.9)check(std::abs(y[0])<1.e-12,"decay");
         }
+    }
+    // A resonant 20 Hz node can ring longer than the old two-second
+    // settling window. Exercise those extremes separately with all slots.
+    {
+        Engine engine;engine.reset(48000);
+        for(int n=0;n<48000;n++){
+            if(n%127==0){
+                auto v=defaults;
+                for(int i=bandStart;i<parameterCount;i++)v[i]=double(rng()%2);
+                engine.set(v);
+            }
+            auto out=engine.process({noise(rng),0.},2,raw);
+            check(std::isfinite(out[0]) && std::abs(out[0])<100. && out[1]==0,"EQ automation extremes");
+        }
+        engine.set(defaults);
+        for(int n=0;n<96000;n++){
+            double y=engine.process({0.,0.},1,raw)[0];
+            if(n>=95000)check(std::abs(y)<1.e-12,"EQ bypass decay");
+        }
+    }
+    for(int type=0;type<5;type++)for(int order=1;order<=4;order++){
+        auto v=defaults;int b=slot(1,0);
+        v[b]=1;v[b+bandKind]=type/4.;v[b+bandSlope]=(order-1)/3.;
+        v[b+bandHz]=specs[b+bandHz].norm(1500.);
+        v[b+bandQ]=specs[b+bandQ].norm(2.);
+        v[b+bandDb]=specs[b+bandDb].norm(12.);
+        StageEQ eq;eq.set(v,1,192000);StageState state;
+        double power=0;
+        for(int n=0;n<16384;n++){
+            double y=state.run(std::sin(2*pi*1500*n/192000),eq);
+            if(n>=8192)power+=y*y;
+        }
+        double expected=isPass(type)?20*std::log10(order==1?smoothQ:2.):type==Bell?12.:6.;
+        check(std::abs(10*std::log10(power/4096)-expected)<1.e-5,"EQ gain at corner");
+    }
+    // An enabled but flat pedal at zero drive must remain perfectly clean.
+    Tone tone{};tone.prepare(48000);
+    Pedal pedal;Shape shape;
+    Values v=defaults;v[pedalOn]=1.;shape.set(v,48000);
+    for(int n=0;n<4096;n++){
+        double x=noise(rng);check(pedal.process(x,tone,shape.pedal)==x,"flat pedal");
+    }
+    for(double dB:{-12.,6.,12.}){
+        v[pedalMid]=specs[pedalMid].norm(dB);
+        shape.set(v,48000);pedal={};double energy=0;
+        for(int n=0;n<48000;n++){
+            double x=std::sin(2*pi*800*n/192000);
+            double y=pedal.process(x,tone,shape.pedal);
+            if(n>=24000)energy+=y*y;
+        }
+        check(std::abs(10*std::log10(energy/12000)-dB)<.001,"pedal mid gain");
+    }
+    // Compare the corner against the exact same path with the cut off.
+    for(int id:{inputLow,inputHigh})for(int steep:{0,1}){
+        double hz=id==inputLow?120.:8000.;
+        auto probe=[&](bool enabled,double frequency){
+            Engine e;Values v=defaults;v[voice]=0;v[id]=specs[id].norm(enabled?hz:0);
+            v[id==inputLow?inputLowSlope:inputHighSlope]=steep;
+            e.reset(48000);e.set(v);double energy=0;
+            for(int n=0;n<24000;n++){
+                double x=1.e-6*std::sin(2*pi*frequency*n/48000);
+                auto y=e.process({x,0.},1,raw)[0];
+                if(n>=12000)energy+=y*y;
+            }
+            return energy;
+        };
+        check(std::abs(probe(true,hz)/probe(false,hz)-.5)<1.e-5,"input filter corner");
+    }
+    // Probe one decade beyond each cutoff at the oversampled rate.
+    for(bool hp:{false,true})for(int steep:{0,1}){
+        Cut c;double power=0,rate=192000,hz=hp?300:600,f=hp?30:6000;
+        for(int n=0;n<96000;n++){
+            double x=std::sin(2*pi*f*n/rate);
+            double y=c.process(x,pole(hz,rate),1,steep,hp);
+            if(n>=48000)power+=y*y;
+        }
+        check(std::abs(10*std::log10(power/24000)+(steep?40:20))<.15,"stopband slope");
     }
     // A low-level 3.6 kHz probe measures only the new post-drive band.
     auto response=[&](double control){

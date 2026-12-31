@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.2.0. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.5.1. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """
@@ -14,9 +14,14 @@ import numpy as np
 
 TIGHT = [1, 0, 7, 4, 5, 5.5, -12, 1, 150, 8500, 105, 6800, 55, 10500,5,0,0,0]
 CLEAN = [0, 0, 3, 5, 5, 5, -3, 1, 45, 12000, 30, 10500, 20, 13000,5,0,0,0]
-UNITY = [2] + TIGHT[1:]
+CRUNCH = [2,0,5,4.5,6.5,5,-8,1,85,9500,55,7200,35,11000,4.5,0,0,0,70,8000]
+BYPASS = CRUNCH + [1]
+OLD_UNITY = [2] + TIGHT[1:]
 FILTERS_OFF = TIGHT[:8] + [0]*6 + [5,0,0,0]
 RANGES = [(0,2),(-24,24)] + [(0,10)]*4 + [(-36,6),(0,1)] + [(0,450),(0,18000)]*3 + [(0,10)] + [(-24,12)]*3
+RANGES += [(0,450),(0,18000)]+[(0,1)]*9
+RANGES += [(0,1),(-12,12),(-12,12),(250,2000),(-12,12),(0,10),(-12,18)]
+PEDAL_OFF = [0,0,0,800,0,0,0]
 IR = np.zeros((2050,2), dtype='<f4')
 IR[0], IR[27], IR[511], IR[512], IR[1023], IR[2049] = (
     [.7,.55], [0,-.08], [-.12,.21], [.28,0], [0,.125], [.132,-.053])
@@ -25,11 +30,46 @@ NAME = 'fixture.wav'
 def encode(b):
     return '\n        '.join(textwrap.wrap(base64.b64encode(b).decode(),128))
 
-def effect(v, ir, vst):
+def graphic_cases():
+    neutral=[0.]*4 + [x for _ in range(4) for hz in (70,200,600,1800,5000,12000)
+                      for x in (0,0,hz,0,1,1)]
+    result=[None,neutral]
+    for stage in range(4):
+        for kind,freq,db in [(0,710,6),(1,97,0),(2,150,-5),(3,4700,0),(4,3800,5)]:
+            x=neutral.copy()
+            b=4+stage*36+6*kind
+            x[b:b+6]=[1,kind,freq,db,1.25 if kind==0 else .75,stage]
+            result.append(x)
+    x=neutral.copy()
+    for stage in range(4):
+        for j in range(6):
+            b=4+36*stage+6*j
+            x[b:b+6]=[1,0,150+350*j,(-1)**j*1.5,.875,1]
+    result.append(x)
+    result.append([1]*4+x[4:])
+    return result
+
+def effect(v, ir, vst, graph=None,power=None):
     # Serialization follows the private .rpp fixtures exported by REAPER 7.86.
+    legacy = v is OLD_UNITY
+    if not legacy:
+        if len(v)<=29:
+            v = v + [0]*(29-len(v)) + PEDAL_OFF
+        assert len(v)==len(RANGES)
     if vst:
         normalized = [(a-lo)/(hi-lo) for a,(lo,hi) in zip(v,RANGES)]
-        core = struct.pack('<i19d', 3, *normalized[:14], 0, *normalized[14:])
+        if legacy:
+            core = struct.pack('<i19d',3,*normalized[:14],0,*normalized[14:])
+        else:
+            data=normalized[:14]+[normalized[20]]+normalized[14:20]+normalized[21:]
+            if graph:
+                bounds=[(0,1)]*4+[(0,1),(0,4),(20,20000),(-24,24),(.25,12),(0,3)]*24
+                data += [(x-lo)/(hi-lo) for x,(lo,hi) in zip(graph,bounds)]
+            if power:
+                assert graph
+                data += [x/10 for x in power[:3]]
+                data += [(x+50)/100 for x in power[3:]]
+            core=struct.pack(f'<i{len(data)}d',7 if power and len(power)>3 else 6 if power else 5 if graph else 4,*data)
         if ir:
             core += struct.pack('<5i',48000,2,len(IR),0,len(NAME)) + NAME.encode('utf-16le') + IR.tobytes()
         else:
@@ -40,13 +80,19 @@ def effect(v, ir, vst):
         return ('<VST "VST3: DundasAmp (DundasDSP)" DundasAmp.vst3 0 "" '
                 '120901810{E13C779B8EE34413BC11E6DAA92655B7} ""\n        '
                 + encode(header)+'\n        '+encode(state)+'\n        AAAAAAAA\n      >')
-    fx = '<JS "DundasDSP/DundasAmp.jsfx" ""\n        '+' '.join(map(str,v))+' -'*46+'\n      >'
+    if power:v=v+power
+    fx = '<JS "DundasDSP/DundasAmp.jsfx" ""\n        '+' '.join(map(str,v))+' -'*(64-len(v))+'\n      >'
     if ir:
         state = struct.pack('<4fI',48000,2,len(IR),0,len(NAME))+NAME.encode()+b'\0'+IR.tobytes()
+    else:
+        state = struct.pack('<4fI',0,0,0,0,0)+b'\0'
+    if not legacy:
+        state += struct.pack('<149f',4,*graph) if graph else struct.pack('<f',3)
+    if state:
         fx += '\n      <JS_SER\n        '+encode(state)+'\n      >'
     return fx
 
-def render(root, reaper, sr):
+def render(root, reaper, sr, graphs=False, bias=False):
     x = np.zeros((sr*2,2),dtype='<f4')
     x[100,0] = .5
     t = np.arange(sr//2)/sr
@@ -60,12 +106,45 @@ def render(root, reaper, sr):
                                    16,3,2,sr,sr*8,8,32,b'data',x.nbytes)+x.tobytes())
     off = TIGHT.copy()
     off[7] = 0
-    cases = [(TIGHT,False),(CLEAN,False),(UNITY,False),(TIGHT,True),(off,True),(FILTERS_OFF,False),
+    cases = [(TIGHT,False),(CLEAN,False),(BYPASS,True),(TIGHT,True),(off,True),(FILTERS_OFF,False),
              (TIGHT[:14]+[0,0,0,0],False),(TIGHT[:14]+[10,0,0,0],True),
              (TIGHT[:15]+[-12,0,0],False),(TIGHT[:15]+[0,-12,0],False),
-             (TIGHT[:15]+[0,0,-12],False),(CLEAN[:15]+[-6,3,2],True)]
+             (TIGHT[:15]+[0,0,-12],False),(CLEAN[:15]+[-6,3,2],True),
+             (CRUNCH,True),(TIGHT+[170,0],False),(TIGHT+[0,4600],False),
+             (OLD_UNITY,True),([2]+TIGHT[1:],False),(CRUNCH,False)]
+    for slope in range(8):
+        cases.append((CRUNCH+[0]+[int(i==slope) for i in range(8)],False))
+    cases.append((CRUNCH+[0]+[1]*8,True))
+    eq = CRUNCH+[0]*9
+    cases += [(eq+[1,0,0,800,0,0,0],False),
+              (eq+[1,-4,4,850,-1,0,5],False),
+              (eq+[1,-4,4,850,-1,1.5,5],False),
+              (eq+[1,-4,4,850,-1,10,5],False),
+              (eq+[1,6,-6,1500,4,6,2],True)]
+    configurations=graphic_cases() if graphs else [None]*len(cases)
+    if graphs:
+        cases=[(eq+[1,-4,4,850,-1,1.5,5],True)]*len(configurations)
+    powers=[None]*len(cases)
+    if graphs:
+        for power in [[0,4,0],[3,4,0],[7,0,0],[7,10,0],[10,6,5],[8,6,3],[0,4,10],[10,10,10]]:
+            cases.append((eq+[1,-4,4,850,-1,1.5,5],True))
+            configurations.append(configurations[1] if len(cases)<32 else configurations[22])
+            powers.append(power)
+    if bias:
+        # Same drive, same source. Compare state v6 to v7, then isolate each stage.
+        original=[12,24,-16,7.5,0]
+        power=[8,6,3]
+        powers=[power,power+original,power+[0]*5]
+        for stage in range(5):
+            for sign in (-1,1):
+                values=original.copy()
+                values[stage]=sign*50
+                powers.append(power+values)
+        powers += [[0,4,0]+original,[0,4,0]+original[:4]+[50],power+[-50,50,-50,50,-50]]
+        cases=[(CRUNCH,True)]*len(powers)
+        configurations=[graphic_cases()[1]]*len(cases)
     channels = 4*len(cases)
-    output = root/f'check{sr}'
+    output = root/f'check{sr}-{2 if bias else int(graphs)}'
     proj = f"""<REAPER_PROJECT 0.1 "7.86/win64" 0
   SAMPLERATE {sr} 1 0
   MASTER_NCH {channels}
@@ -87,7 +166,7 @@ def render(root, reaper, sr):
     <FXCHAIN
       SHOW 0
       BYPASS 0 0 0
-      {effect(v,ir,j==0)}
+      {effect(v,ir,j==0,configurations[i],powers[i])}
       WAK 0 0
     >
     <ITEM
@@ -107,21 +186,28 @@ def render(root, reaper, sr):
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = subprocess.SW_HIDE
     config = root/'reaper.ini'
-    def launch():
+    def launch(project):
         subprocess.run([reaper,'-newinst','-nosplash','-ignoreerrors','-cfgfile',config,
-                        '-renderproject',path],cwd=root,check=True,timeout=180,startupinfo=si)
-    launch()
-    # Some builds append the system VST3 paths on first startup. A user may
-    # already have another DundasAmp version there. Re-render from this bundle
-    # alone if REAPER changed the scratch profile's search path.
+                        '-renderproject',project],cwd=root,check=True,timeout=180,startupinfo=si)
+    # Initialize the scratch profile before opening a project with effects.
+    # First startup can append the system VST3 paths to the search list.
     import re
-    settings = config.read_bytes()
     requested = b'vstpath64=' + str(root/'TestVST3').encode()
-    if requested not in settings.splitlines():
-        config.write_bytes(re.sub(rb'(?im)^vstpath64=[^\r\n]*',lambda _: requested,settings))
-        launch()
-        if requested not in config.read_bytes().splitlines():
-            raise RuntimeError('Unable to isolate the VST3 path in the temporary REAPER profile')
+    warm = root/'initialize.rpp'
+    if not warm.exists():
+        empty = proj.split('  <TRACK',1)[0].replace(str(output),str(root/'initialize'))
+        empty = empty.replace(f'NCH {channels}', 'NCH 2').replace(f'FMT 0 {channels}', 'FMT 0 2')
+        warm.write_text(empty+'>\n',encoding='utf8')
+        launch(warm)
+        settings = config.read_bytes()
+        if requested not in settings.splitlines():
+            config.write_bytes(re.sub(rb'(?im)^vstpath64=[^\r\n]*',lambda _: requested,settings))
+    launch(path)
+    if requested not in config.read_bytes().splitlines():
+        raise RuntimeError('Unable to isolate the VST3 path in the temporary REAPER profile')
+    cache = root/'reaper-vstplugins64.ini'
+    if not cache.exists() or b'120901810{E13C779B8EE34413BC11E6DAA92655B7' not in cache.read_bytes():
+        raise RuntimeError('REAPER did not register DundasAmp in the scratch VST3 scan')
     data = output.with_suffix('.wav').read_bytes()
     pos = 12
     while pos+8<=len(data):
@@ -132,7 +218,32 @@ def render(root, reaper, sr):
     if tag!=b'data' or size!=len(x)*channels*4:
         raise ValueError('Unexpected render format')
     y = np.frombuffer(data,dtype='<f4',count=size//4,offset=pos).reshape(-1,channels).astype(float)
+    for i,fmt in [(0,'VST3'),(2,'JSFX')]:
+        if np.array_equal(y[:,i:i+2],x):
+            raise RuntimeError(f'REAPER returned dry input on the active {fmt} reference track')
     error = [np.max(np.abs(y[:,i:i+2]-y[:,i+2:i+4])) for i in range(0,channels,4)]
+    if bias:
+        if not np.isfinite(y).all() or max(error)>2.e-6:
+            raise AssertionError(f"Bias parity errors {error}")
+        np.testing.assert_array_equal(y[:,:4],y[:,4:8])
+        np.testing.assert_array_equal(y[:,52:56],y[:,56:60])
+        for i in [2,*range(3,13),15]:
+            if np.std(y[:,4*i:4*i+2]-y[:,:2])<1.e-5:
+                raise AssertionError(f"Inactive bias case {i}")
+        print(sr,"Hz bias max difference",max(error),flush=True)
+        return
+    if graphs:
+        if not np.isfinite(y).all() or max(error)>2.e-6:
+            raise AssertionError(f"Graphic parity errors {error}")
+        np.testing.assert_array_equal(y[:,:2],y[:,4:6])
+        np.testing.assert_array_equal(y[:,0:2],y[:,92:94])
+        np.testing.assert_array_equal(y[:,0:2],y[:,96:98])
+        assert np.std(y[:,104:106]-y[:,108:110])>.0001, "Sag not active"
+        for i in [*range(2,23),*range(25,32)]:
+            if np.std(y[:,4*i:4*i+2]-y[:,:2])<1.e-6:
+                raise AssertionError(f"Missing graphic effect {i}")
+        print(sr,"Hz graphic EQ max difference",max(error),flush=True)
+        return
     if not (np.isfinite(y).all() and max(error)<1e-6 and np.array_equal(y[:,8:10],x)
             and np.max(abs(y[:,16:18]-y[:,:2]))<1e-6 and np.std(y[:,:2])>.01
             and np.std(y[:,4:6]-y[:,:2])>.01 and np.std(y[:,12:14]-y[:,:2])>.01
@@ -142,12 +253,23 @@ def render(root, reaper, sr):
     for idx in [32,36,40]:
         if np.std(y[:,idx:idx+2]-y[:,:2])<.001:
             raise AssertionError(f'No audible change in test pair {idx}')
+    for idx in [52,56,64]:
+        if np.std(y[:,idx:idx+2]-y[:,:2])<.001:
+            raise AssertionError(f'Inactive cut or voice in pair {idx}')
+    np.testing.assert_array_equal(y[:,60:62],x)
+    for offset in range(72,104,4):
+        if np.std(y[:,offset:offset+2]-y[:,68:70])<1.e-5:
+            raise AssertionError(f'Inactive slope at {offset}')
+    np.testing.assert_array_equal(y[:,108:110],y[:,68:70])
+    for offset in [112,116,120]:
+        if np.std(y[:,offset:offset+2]-y[:,offset-4:offset-2])<1.e-4:
+            raise AssertionError(f'Inactive pedal at {offset}')
     if sr==48000:
         ref = np.zeros_like(y[:,:2])
         for i in np.flatnonzero(np.any(IR!=0,axis=1)):
             ref[i:] += IR[i]*y[:len(y)-i,:2]
         np.testing.assert_allclose(ref,y[:,12:14],rtol=0,atol=1e-6)
-    print(sr,'Hz   max difference',max(error),'   Unity exact')
+    print(sr,'Hz   max difference',max(error),'   Power and legacy Unity exact')
 
 if __name__=='__main__':
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,4 +293,6 @@ if __name__=='__main__':
             shutil.copyfile(marker,root/marker.name)
         (root/'reaper.ini').write_text(f'[REAPER]\nvstpath64={plugins}\nvstfullstate=49989\nloadlastproj=19\n[audioconfig]\nmode=4\n', encoding='utf8')
         for sr in (44100,48000,96000):
+            render(root,args.reaper,sr,bias=True)
+            render(root,args.reaper,sr,True)
             render(root,args.reaper,sr)

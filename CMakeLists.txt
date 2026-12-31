@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 endif()
-project(DundasAmp VERSION 0.2.0 LANGUAGES C CXX)
+project(DundasAmp VERSION 0.5.1 LANGUAGES C CXX)
 
 
 
@@ -53,6 +53,10 @@ smtg_target_add_plugin_resources(DundasAmp RESOURCES "${VST3_SDK_PATH}/LICENSE.t
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(PowerTests PowerTests.cpp)
+    target_compile_features(PowerTests PRIVATE cxx_std_17)
+    target_compile_definitions(PowerTests PRIVATE NOMINMAX)
+    add_test(NAME PowerStage COMMAND PowerTests)
     add_executable(DspTests DspTests.cpp)
     target_compile_features(DspTests PRIVATE cxx_std_17)
     target_compile_definitions(DspTests PRIVATE NOMINMAX)
