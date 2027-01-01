@@ -99,7 +99,7 @@ The 80 regression cases cover all voices, filter slopes, bypass, pedal EQ and dr
 
 The synthetic IR has 2050 frames at 48 kHz, with taps on both sides of convolution block boundaries. This tests resampling at 44.1 and 96 kHz. The rendered flat pedal was sample-identical to the same Crunch setting with the pedal off. The 48 kHz IR output matched independent time-domain convolution within 0.000001. These tests do not establish subjective guitar tone or hardware round-trip latency. A manual Explorer-to-JSFX drag and the VST3 Windows file picker were not exercised end to end.
 
-## Proposed IR-tail optimization (SSE2)
+## VST3 IR tail optimization (SSE2, after 0.9.1)
 
 The frequency-domain partition sum uses packed real/imaginary multiplication on
 SSE2-capable x86 builds. Other targets retain the scalar implementation. The
@@ -139,5 +139,26 @@ optimization flags. All ten 64-bit output digests matched between builds.
 For the 250 ms IR at 48 kHz this is about 22% less convolution time and 4%
 less full-engine time. At the 32,768-tap limit it is about 29% and 12%,
 respectively. No meaningful change is expected without FFT tail partitions.
-These are core DSP measurements, not Windows VST3/DAW CPU measurements; repeat
-native validation and VST3/JSFX parity before publishing a release.
+The benchmark measures elapsed time with a steady clock. Host scheduling and
+other workloads can affect the results.
+
+### Windows review for PR #1
+
+On Windows x64 with Visual Studio 2022 and an Intel Core i7-12650H, the VST3
+passed all 47 SDK validator checks and all three CTest targets. The forced
+scalar build also passed DspTests. All ten IRBench output digests matched
+across the two builds. The isolated convolution took less time for long IRs,
+although full-amp timings varied between runs.
+
+REAPER 7.86 rendered 112 paired VST3 and JSFX cases at each of 44.1, 48 and
+96 kHz in separate test profiles. All 336 comparisons passed. The largest
+absolute sample difference was below 1.50 × 10⁻⁸.
+
+A separate comparison used the released 0.9.1 VST3 and the optimized VST3.
+Both rendered the same 16 seconds of seeded stereo noise at 48 kHz through
+a dense 12,000-tap stereo IR. All six renders had identical float samples.
+The first 45,000 frames also matched an independent convolution of the raw
+amp output within 9 × 10⁻⁸. Median REAPER process CPU time across three
+offline runs per build was 3.09 s for 0.9.1 and 2.98 s for the optimized build.
+The ranges overlapped. These timings include process startup and disk I/O,
+so they cannot predict the change in real-time CPU usage.
