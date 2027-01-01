@@ -860,7 +860,7 @@ private:
             showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.9.0",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.9.1",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {

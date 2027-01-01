@@ -217,5 +217,5 @@ tresult PLUGIN_API Controller::process(ProcessData& data)
 }
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(dundasamp::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "DundasAmp", 0, "Fx|Distortion", "0.9.0", kVstVersionString, dundasamp::Controller::create)
+           "DundasAmp", 0, "Fx|Distortion", "0.9.1", kVstVersionString, dundasamp::Controller::create)
 END_FACTORY

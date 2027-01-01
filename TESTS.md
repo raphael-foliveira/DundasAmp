@@ -1,6 +1,18 @@
-# DundasAmp 0.9.0 validation
+# DundasAmp 0.9.1 validation
 
 Windows x64 Release build using Visual Studio 2022 and Steinberg VST3 SDK 3.8.0.
+
+## 0.9.1 preset expansion
+
+The original eight factory entries match v0.9.0 field for field. The DSP and state layout are unchanged. The new bank passed 47 SDK validator tests and all three CTest targets. Separate REAPER instances rendered 32 paired VST3 and JSFX cases per rate including all twelve presets, seven component combinations, five Post EQ shapes, six power tuning cases, the full EQ chain with an IR and Post EQ bypass. All 96 comparisons passed. Peak absolute differences were below 2.92 × 10⁻¹¹ at 44.1 and 48 kHz and 2.33 × 10⁻¹⁰ at 96 kHz. The full regression table below is from 0.9.0.
+
+At 48 kHz, a decaying synthetic 98 Hz input with harmonics and seeded noise gave these raw RMS levels in dBFS, measured from 50 ms to one second. The test ran without a cabinet, pedal or graphical EQ. A tenfold increase in input level produced a 4.08 dB rise from Powerball and an 18.51 dB rise from Twin Normal. This illustrates the different amounts of compression. Actual levels depend on guitar, playing and IR.
+
+| Input scale | Powerball | VH4 Ch 3 | JCM800 | Twin Normal |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.035 | −20.14 | −19.10 | −25.93 | −32.22 |
+| 0.140 | −17.19 | −16.23 | −17.20 | −20.47 |
+| 0.350 | −16.06 | −15.25 | −14.48 | −13.71 |
 
 ## Tone Stack panel
 
@@ -19,11 +31,11 @@ Scripted JSFX clicks exercised the three starting points and the network switch.
 
 ## Factory presets
 
-The 0.9.0 preset bank uses one table to generate C++ and JSFX settings. Presets.py verified both copies. CircuitFit.py independently computed the cut and tone values for all four amp-inspired presets and verified the bank. The [circuit notes](CIRCUITS.md) describe the approximations and their scope.
+The 0.9.1 preset bank uses one table to generate C++ and JSFX settings. Presets.py verified both copies. CircuitFit.py independently computed the cut and tone values for the four Mesa and Peavey presets. It also checked the selected voice, stack and power band centers for the four new presets against the documented design choices. The [circuit notes](CIRCUITS.md) describe the approximations and their scope.
 
-The VST3 host test applied the eight parameter sets, checked the displayed preset identity against the parameters, rendered each setting and returned to Tight rhythm. SignalPath checked parameter limits and preservation of bypass, IR, pedal and graphic EQ settings. An instrumented JSFX copy in a separate REAPER instance simulated the eight menu choices and checked all 41 parameters after each recall. These tests skip manual operation of the native popup menus.
+The VST3 host test applied all twelve parameter sets, checked the displayed preset identity against the parameters, rendered each setting and returned to Tight rhythm. SignalPath checked parameter limits and preservation of bypass, IR, pedal and graphic EQ settings. An instrumented JSFX copy in a separate REAPER instance simulated all twelve menu choices and checked all 41 parameters after each recall. These tests skip manual operation of the native popup menus.
 
-For output trim, a separate mono test fed each preset a decaying synthetic 98 Hz signal with harmonics and seeded noise at 48 kHz, with the pedal off, no IR and flat graphical EQ. At an input scale of 0.14 the RMS outputs after the first 50 ms were −16.20 dBFS (Red), −16.23 (Orange), −16.26 (Rhythm) and −16.21 (Lead). The spread was 0.06 dB on this test. At 0.035 it was 5.51 dB and at 0.35 it was 1.90 dB. The different gain structures respond differently as you play softer or harder.
+For output trim, a separate mono test fed each preset a decaying synthetic 98 Hz signal with harmonics and seeded noise at 48 kHz, with the pedal off, no IR and flat graphical EQ. At an input scale of 0.14 the RMS outputs after the first 50 ms were −16.20 dBFS (Red), −16.23 (Orange), −16.26 (Rhythm) and −16.21 (Lead). The spread across these four presets was 0.06 dB on this test. At 0.035 it was 5.51 dB and at 0.35 it was 1.90 dB. The different gain structures respond differently as you play softer or harder.
 
 No guitar DI or hardware amplifier was used for a listening comparison. Matching the two software formats and fitting the linear filters do not establish a sonic match to a specific physical amplifier.
 

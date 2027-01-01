@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.9.0. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.9.1. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """
@@ -283,7 +283,7 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
             current=y[:,4*i:4*i+2]
             assert np.std(current)>.001
             for j in range(i):
-                assert np.std(current-y[:,4*j:4*j+2])>(.001 if i<8 else .00001),(i,j)
+                assert np.std(current-y[:,4*j:4*j+2])>(.001 if i<len(BANK) else .00001),(i,j)
         print(sr,"Hz preset, stack, Post EQ and power tuning max difference",max(error),flush=True)
         return
     if bias:

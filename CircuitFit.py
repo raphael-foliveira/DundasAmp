@@ -101,7 +101,21 @@ REFS=[("Red",False,False,(.22,.39,.63)),("Orange",False,True,(.18,.66,.47)),
 
 def verify():
     from Presets import BANK, SLIDERS
-    for (name,pv,variant,positions),(_,_,values) in zip(REFS,BANK[4:]):
+    # Only the Mesa and Peavey settings are fitted by stages() below.
+    # Check the other four against their documented voicing targets.
+    targets = {
+        "Powerball": (1,68,390,0,4300,95),
+        "VH4 Ch 3": (1,39,560,0,4000,90),
+        "JCM800 2203": (2,33,470,0,3300,105),
+        "Twin Normal": (0,100,250,0,3600,105),
+    }
+    for name,label,values in BANK[8:]:
+        params=dict(zip(SLIDERS,values))
+        actual=tuple(params[i] for i in (1,49,50,45,47,48))
+        assert actual==targets.pop(label),(name,actual)
+        print(label,"voice, stack and power centers",actual)
+    assert not targets
+    for (name,pv,variant,positions),(_,_,values) in zip(REFS,BANK[4:8]):
         params=dict(zip(SLIDERS,values))
         links=[cuts(h) for h in stages(pv,variant)]
         b,m,t=positions

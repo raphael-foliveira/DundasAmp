@@ -25,7 +25,7 @@ struct FactoryPreset {
         return true;
     }
 };
-inline constexpr std::array<FactoryPreset,8> factoryPresets={{
+inline constexpr std::array factoryPresets={
 #include "PresetData.inc"
-}};
+};
 }

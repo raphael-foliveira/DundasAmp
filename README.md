@@ -2,7 +2,7 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.9.0** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.0/DundasAmp-0.9.0-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.0/DundasAmp.jsfx)
+**0.9.1** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.1/DundasAmp-0.9.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.1/DundasAmp.jsfx)
 
 [Power tuning](#power-tuning) · [Tone stack and Post EQ](#tone-stack-and-post-eq) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
@@ -36,7 +36,7 @@ The second screenshot uses a synthetic test impulse to illustrate the loader. No
 
 ## Amp presets
 
-Use the preset menu at the top right. The four amp-inspired sounds use the same controls you see on the front panel. Start with the pedal off and empty graphic EQs, then keep the same guitar and cabinet IR as you compare. Preset changes leave the pedal, graphic EQs, IR and bypass alone.
+Use the preset menu at the top right. The eight amp-inspired sounds use the same controls you see on the front panel. Start with the pedal off and empty graphic EQs, then keep the same guitar and cabinet IR as you compare. Preset changes leave the pedal, graphic EQs, IR and bypass alone.
 
 | Menu name | What to try | Power Amp Bias |
 | --- | --- | ---: |
@@ -44,6 +44,12 @@ Use the preset menu at the top right. The four amp-inspired sounds use the same 
 | Dual Rectifier Orange (Vintage) | Play single notes and listen to the softer attack as the power stage compresses. | +8% |
 | 6505 Rhythm (Crunch) | Vary pick strength. The Crunch voice keeps the early stages more open. | +5% |
 | 6505 Lead | Try fast, muted picking. More bass comes out before stage B and the later stages add sustain. | +3% |
+| ENGL Powerball (Hi Lead Open) | Alternate low palm mutes with sustained chords. The steep A → B cut keeps the low end out of the early distortion. Depth adds weight later. | +4% |
+| Diezel VH4 (Ch 3 Mega) | Play the same part and listen for fuller mids. Turn Depth down to hear how much weight comes from the 90 Hz band. | +4.5% |
+| Marshall JCM800 (2203 High) | Roll the guitar volume back, then open it up. Raise Master to bring out more compression. | +6.5% |
+| Fender Twin Reverb (Normal) | Try clean chord voicings with a light attack, then dig in. The Normal preset runs dry. Add reverb after the amp if desired. | +3% |
+
+![Marshall JCM800 preset with Stage B driven harder and Stage D backed off](JCM800.png)
 
 ![Dual Rectifier Orange preset in DundasAmp](Orange.png)
 
@@ -110,7 +116,7 @@ Click **Tone Stack** above Bass to tune the circuit. The panel replaces the lowe
 
 | Starting point | Slope resistor | Treble cap | What to listen for | Amp presets |
 | --- | ---: | ---: | --- | --- |
-| Glass | 100 kΩ | 250 pF | Deeper mid scoop and lower level for open cleans | Open clean |
+| Glass | 100 kΩ | 250 pF | Deeper mid scoop and lower level for open cleans | Open clean, Twin Normal |
 | Punch | 27 kΩ | 470 pF | Fuller low mids for crunch | Classic rock, Cranked |
 | Modern | 47 kΩ | 680 pF | More upper mids under the Treble knob | Tight rhythm, Red |
 

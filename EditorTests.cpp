@@ -88,6 +88,7 @@ int wmain(int argc,wchar_t** argv){
         check(preset.matches(v),"preset recognition");
         if(j==5 && argc>8)draw(argv[8]);
         if(j==7 && argc>9)draw(argv[9]);
+        if(j>=8 && int(j)+6<argc)draw(argv[j+6]);
         auto signal=run(24000);audio->setProcessing(false);
         check(j==0?signal==raw:signal!=raw && signal!=previous,"distinct preset");
         previous=signal;

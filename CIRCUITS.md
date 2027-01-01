@@ -1,13 +1,32 @@
 # From schematic to preset
 
-These are four voicings of the existing DundasAmp engine. The presets set 39 exposed controls each. They add no hidden filters or cabinet responses. The measurements in [TESTS.md](TESTS.md) compare plug-in formats. No original amplifier was measured.
+The eight amp-inspired presets each set 41 exposed controls in the existing DundasAmp engine. They add no hidden filters or cabinet responses. The measurements in [TESTS.md](TESTS.md) compare plug-in formats. No original amplifier was measured.
 
 ## References
 
 - The [two-channel Mesa Dual Rectifier RP-1F schematic, May 1993, sheets 1–2](https://schematicsonline.com/wp-content/uploads/2022/12/Mesa_Boogie_dualrectifier.pdf#page=1) supplies the component values. The [90s Dual Rectifier manual](https://mesa-boogie.imgix.net/137154_90s-Dual-Rectifier_241105.pdf#page=15) describes the channel voicings. That manual refers to a later reissue.
 - [Peavey’s amplifier FAQ](https://peavey.com/collections/guitar-amplifiers) identifies the original 5150 and 6505 as the same design. The reference is the [Peavey EVH 5150 head schematic, sheets 1–3 and 5](https://www.thetubestore.com/lib/thetubestore/schematics/Peavey/Peavey-EVH5150-Schematic.pdf#page=1) with the [6505 head manual](https://assets.peavey.com/literature/manuals/6505_english.pdf#page=9) for the Crunch switch, channel and power controls. The 6505+, II, MH and combo circuits are outside this comparison.
 
-## Mapping the preamp
+## Four additional voicings
+
+All four use the Standard mid network. The component values in this table are the settings used by DundasAmp. Where the source documents only a tonal goal, the values are original voicing choices.
+
+| Preset | Voice | Slope / treble cap | A → B / B → C / C → D gain | Feedback | Presence / Depth |
+| --- | --- | --- | --- | ---: | --- |
+| Powerball Hi Lead Open | High Gain | 68 kΩ / 390 pF | +1.5 / −2 / +1.5 dB | 6.5 | 4300 / 95 Hz |
+| VH4 Ch 3 Mega | High Gain | 39 kΩ / 560 pF | −1 / +2 / −0.5 dB | 5.5 | 4000 / 90 Hz |
+| JCM800 2203 High | Crunch | 33 kΩ / 470 pF | +4.5 / −1.5 / −5 dB | 3 | 3300 / 105 Hz |
+| Twin Reverb Normal | Clean | 100 kΩ / 250 pF | +0.5 / 0 / 0 dB | 7 | 3600 / 105 Hz |
+
+**ENGL Powerball.** The [original operator’s manual, controls 18–24](https://doczz.net/doc/6463768/powerball-full-tube-guitar-amplifier-operator%C2%B4s-manual) describes the Open lead voicing for rhythm and the Focused option for stronger low mids. This preset aims for Open. A 195 Hz, 12 dB/octave low cut after A limits bass entering B. Mid 3.6 and the 68 kΩ slope leave a scoop. Depth 4.1 adds weight after the preamp. These are listening targets derived from the manual. The preset adds no gate.
+
+**Diezel VH4.** [Diezel’s channel guide](https://www.diezelamplification.com/vh4/) and [manual, chapter 4](https://www.diezelamplification.com/manuals/en/VH4%26VH4S_Manual_26102016.pdf#page=9) describe the definition and compression of channel 3. Presence and Depth use the documented approximate 4 kHz and 90 Hz centers. The +2 dB push into C, 2.9 kHz high cut before D and fuller midrange are design choices. The ENGL and Diezel tone stack component values are original approximations based on the published voicing descriptions.
+
+**Marshall JCM800.** The [2203 STD preamp drawing](https://schematicheaven.net/marshallamps/jcm800_lead_mstvol_100w_2203.pdf#page=1) shows a 33 kΩ slope resistor, 470 pF treble capacitor and a 10 kΩ cathode resistor at V1b. Stage B receives more drive and −31% bias to emphasize asymmetric breakup. Reducing drive into D approximates the role of the cathode follower. D is still a saturator. The Standard pot values, 20 nF capacitors and interstage cuts approximate the drawing’s controls, 22 nF capacitors and frequency-dependent dividers. There is no direct resistor-to-bias conversion.
+
+**Fender Twin Reverb.** The [AB763 drawing](https://schematicheaven.net/fenderamps/twin_reverb_ab763_schem.pdf#page=1) places tone shaping between the Normal channel’s two triode stages. The 100 kΩ slope and 250 pF treble cap inform the Glass setting here. The remaining pots and capacitors differ, and DundasAmp’s stack stays after D. Low stage drive, mild bias, high feedback and Master 2.4 keep breakup limited. Both power bands are flat. The preset models no reverb, vibrato or speakers.
+
+## Mapping the Mesa and Peavey preamps
 
 The offline calculation in CircuitFit.py uses 96 log-spaced frequencies from 70 Hz to 6.5 kHz. It computes a reduced linear response at each stage and selects the closest pair of first-order cuts on the amp’s knob grid. The fit minimizes RMS magnitude error in decibels after removing a constant gain offset. A cut can be off. The shelving action of a bypassed cathode is only approximated over this band. The response below 70 Hz can differ substantially.
 
@@ -19,7 +38,7 @@ The offline calculation in CircuitFit.py uses 96 log-spaced frequencies from 70 
 
 ## Tone controls and dynamics
 
-The audio engine solves the passive network directly at 4× sample rate. A low-impedance source drives the adjustable slope resistor (22–120 kΩ) and treble capacitor (180–820 pF). The four amp-inspired presets use 47 kΩ. The treble pot is 250 kΩ, the bass pot is 1 MΩ and the output load is 1 MΩ. Red and Orange use the Standard network with 20 nF bass and mid capacitors and a 25 kΩ Mid pot. Rhythm and Lead use the Loaded network with the equivalent of 470 pF and 100 pF in parallel, two 22 nF capacitors, a 50 kΩ Mid pot and a 47 kΩ shunt at the junction of Bass and Mid. The model omits extra loading from the presence networks.
+The audio engine solves the passive network directly at 4× sample rate. A low-impedance source drives the adjustable slope resistor (22–120 kΩ) and treble capacitor (180–820 pF). The four Mesa and Peavey presets use 47 kΩ. The treble pot is 250 kΩ, the bass pot is 1 MΩ and the output load is 1 MΩ. Red and Orange use the Standard network with 20 nF bass and mid capacitors and a 25 kΩ Mid pot. Rhythm and Lead use the Loaded network with the equivalent of 470 pF and 100 pF in parallel, two 22 nF capacitors, a 50 kΩ Mid pot and a 47 kΩ shunt at the junction of Bass and Mid. The model omits extra loading from the presence networks.
 
 For normalized knob position x, Bass uses x / (5 − 4x). Mid and Treble use linear travel. Small end resistances keep the equations well conditioned. The engine reduces the resistive junctions, models the three capacitors with trapezoidal integration and smooths a four-by-four matrix of signal and state coefficients. A fixed gain of two recovers about 6 dB of insertion loss while retaining level changes caused by the pots. Post EQ follows this recovery.
 
