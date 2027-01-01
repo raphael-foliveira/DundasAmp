@@ -34,6 +34,44 @@ int main(){
         require(std::abs(home)>.005,"factory bias");
         std::printf("bias %d H2 relative to fundamental: default %.6f, +25%% %.6f\n",i,home,pos);
     }
+    // Verify the feedback output against its implicit equation, including
+    // both bias extremes, all loop gains and severe clipping.
+    for(double bias:{-.5,.05,.5})for(double supply:{.87,1.})for(int n=0;n<=20;n++){
+        double k=.1*n;
+        for(double x:{-12.,-1.,-.25,0.,.01,.5,.95,1.,2.,10.}){
+            double out=x*powerScale(x,0,bias,k,supply);
+            double drive=x+k*(x-out);
+            double expected=drive*powerScale(drive,0,bias,0,supply);
+            require(std::abs(out-expected)<1.e-10,"negative feedback solution");
+        }
+    }
+    for(double center:{50.,105.,200.,1000.,3600.,8000.})for(int os:{0,1}){
+        int sr=os?4*rate:rate;
+        auto v=defaults;
+        bool high=center>=1000;
+        int id=high?presenceFreq:depthFreq;
+        v[id]=specs[id].norm(center);v[high?presence:depth]=1;
+        Shape p;p.set(v,rate);TonePath path;
+        double energy=0;
+        for(int i=0;i<sr/5;i++){
+            double y=path.process(std::sin(2*pi*center*i/sr),p,os);
+            if(i>=sr/10)energy+=y*y;
+        }
+        require(std::abs(db(energy,sr/20)-(high?6.:8.))<.001,"moving band center");
+    }
+    double previousH3=1;
+    for(double k:{0.,.4,2.}){
+        double fund=0,third=0;
+        for(int n=0;n<192;n++){
+            double phase=2*pi*n/192,x=.8*std::sin(phase);
+            double y=x*powerScale(x,0,0,k,1);
+            fund+=y*std::sin(phase);third+=y*std::sin(3*phase);
+        }
+        std::printf("Feedback %.1f, H3 %.5f%%\n",5*k,100*std::abs(third/fund));
+        const double ratio=std::abs(third/fund);
+        require(k==0?std::abs(ratio-.0267667)<1.e-6:ratio<.85*previousH3,"feedback reduces H3 at moderate drive");
+        previousH3=ratio;
+    }
     // Probe the factory power stage in isolation, before RMS compensation.
     Shape factory;factory.set(defaults,rate);
     require(factory.powerMix==1 && std::abs(factory.bias[4]-.05)<1.e-12 && std::abs(factory.droop-.4)<1.e-12,"factory operating point");
@@ -98,6 +136,17 @@ int main(){
     std::printf("max settled %.4f dB, max change %.4f dB\n",worst,step);
     require(worst<.25,"settled level");
     require(step<1.,"level jumps");
+    // With the power stage bypassed, feedback is inaudible. A flat
+    // Presence or Depth control likewise has no frequency dependency.
+    {
+        Engine a,b;a.reset(rate);b.reset(rate);
+        auto v=defaults;v[master]=0;a.set(v);
+        v[negativeFeedback]=1;v[presenceFreq]=0;v[depthFreq]=1;b.set(v);
+        for(int n=0;n<rate/2;n++){
+            Pair x{.12*std::sin(2*pi*157*n/rate),.09*std::cos(2*pi*440*n/rate)};
+            require(a.process(x,2,direct)==b.process(x,2,direct),"neutral power tuning");
+        }
+    }
     // Depth is independent of the Bass control and Master matching.
     auto resonance=[&](double amount){
         Engine engine;engine.reset(rate);

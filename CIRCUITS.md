@@ -1,6 +1,6 @@
 # From schematic to preset
 
-These are four voicings of the existing DundasAmp engine. The presets set 35 exposed controls each. They add no hidden filters or cabinet responses. The measurements in [TESTS.md](TESTS.md) compare plug-in formats. No original amplifier was measured.
+These are four voicings of the existing DundasAmp engine. The presets set 39 exposed controls each. They add no hidden filters or cabinet responses. The measurements in [TESTS.md](TESTS.md) compare plug-in formats. No original amplifier was measured.
 
 ## References
 
@@ -19,15 +19,30 @@ The offline calculation in CircuitFit.py uses 96 log-spaced frequencies from 70 
 
 ## Tone controls and dynamics
 
-CircuitFit.py solves the passive tone network by nodal analysis. It uses the 47 kΩ slope resistor and 250 kΩ treble pot, 680 pF for Red, 500 pF for Orange and the parallel 470 and 100 pF pair for Peavey. Mid and bass capacitors are 20 nF or 22 nF. The estimate uses a low-impedance driver and a 1 MΩ load. It fits the resulting curve to DundasAmp’s 175 Hz shelf, 790 Hz bell and 2.6 kHz shelf. Knob numbers differ from physical amps. The model omits the extra loading of the presence networks.
+The audio engine solves the passive network directly at 4× sample rate. A low-impedance source drives a 47 kΩ slope resistor and the treble capacitor. The treble pot is 250 kΩ, the bass pot is 1 MΩ and the output load is 1 MΩ. The 680 pF and 500 pF versions use 20 nF bass and mid capacitors and a 25 kΩ Mid pot. The 570 pF version uses the equivalent of 470 pF and 100 pF in parallel, two 22 nF capacitors, a 50 kΩ Mid pot and a 47 kΩ shunt at the junction of Bass and Mid. The model omits extra loading from the presence networks.
 
-| Preset | Input low cut | A → B low / high | C → D low / high | Bass / Mid / Treble | Tone fit error |
+For normalized knob position x, Bass uses x / (5 − 4x). Mid and Treble use linear travel. Small end resistances keep the equations well conditioned. The engine reduces the resistive junctions, models the three capacitors with trapezoidal integration and smooths a four-by-four matrix of signal and state coefficients. A fixed gain of two recovers about 6 dB of insertion loss while retaining level changes caused by the pots. Post EQ follows this recovery.
+
+| Preset | Input low cut | A → B low / high | C → D low / high | Bass / Mid / Treble | Stack |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Red | 80 | 395 / 4100 | 90 / 1500 | 8.6 / 4.7 / 10 | 0.91 dB |
-| Orange | 80 | 450 / 6100 | 90 / 1500 | 8.2 / 4.4 / 8.4 | 0.47 dB |
-| Rhythm | 80 | 175 / off | 85 / 1600 | 7.9 / 5.1 / 9.2 | 0.56 dB |
-| Lead | 80 | 450 / off | 85 / 1600 | 8.1 / 5.1 / 9.9 | 0.60 dB |
+| Red | 80 | 395 / 4100 | 90 / 1500 | 5.85 / 3.9 / 6.3 | 680 pF |
+| Orange | 80 | 450 / 6100 | 90 / 1500 | 5.23 / 6.6 / 4.7 | 500 pF |
+| Rhythm | 80 | 175 / off | 85 / 1600 | 5.23 / 6.5 / 5.2 | 570 pF |
+| Lead | 80 | 450 / off | 85 / 1600 | 4.88 / 5.3 / 5.8 | 570 pF |
 
-Frequencies are in Hz. Orange and Lead reached the 450 Hz low-cut limit and Red reached the treble limit. Errors describe only the three-knob fit to the simplified passive network after level alignment. They say nothing about the error relative to a recorded amplifier.
+Cut frequencies are in Hz. Orange and Lead reach the 450 Hz low-cut limit. CircuitFit.py independently solves the original six-node network. Rounding the preset knob positions to hundredths changes the calculated response by less than 0.002 dB across the 96 test frequencies. This measures rounding alone. No physical amp was measured.
 
-Drive, remaining gain trims, asymmetric clipping, Master, Sag, Depth and Presence are listening targets chosen within DundasAmp’s control ranges. Red has a firmer response. Orange uses more supply compression. The Peavey presets add resonance after distortion. The power stage retains its fixed 105 Hz depth frequency. The engine does not simulate exact plate voltages, grid current, negative feedback, transformer saturation or speaker impedance. Use the same speaker IR for comparisons.
+## Power amp feedback
+
+Mesa describes the removal of global negative feedback for Red Modern in the [’90s Dual Rectifier manual, Channel Style Select](https://mesa-boogie.imgix.net/137154_90s-Dual-Rectifier_241105.pdf#page=21). The two-channel schematic above shows the switched feedback path on sheet 2. In DundasAmp, Red Modern opens the feedback loop. Orange Vintage and the two 6505 presets apply feedback. All nonzero amounts, band centers and other power settings are voicing choices. No physical amp was measured.
+
+| Preset | Negative Feedback | Presence center | Depth center |
+| --- | ---: | ---: | ---: |
+| Dual Rectifier Red (Modern) | 0 | 4000 Hz | 90 Hz |
+| Dual Rectifier Orange (Vintage) | 3.5 | 3200 Hz | 95 Hz |
+| 6505 Rhythm (Crunch) | 5 | 3800 Hz | 110 Hz |
+| 6505 Lead | 5 | 3800 Hz | 110 Hz |
+
+The 4× power stage solves **v = x + k (x − F(v))** per sample. Here x is the signal after Presence and Depth, F includes the asymmetric soft knee and current supply droop, and k is the Feedback knob divided by five. The feedforward term preserves the small-signal slope at rest. Four Newton iterations at most solve the loop without an extra sample delay. At zero feedback, the solver is skipped. The reference gain and linked RMS compensation follow the loop.
+
+Presence and Depth are separately tunable bandpass contributions before clipping, with Q of 1 and 0.85. They remain available with feedback off, including in Red Modern. Hardware presence and resonance circuits can act inside a frequency-dependent feedback path. This simplified model does not reproduce that interaction, exact plate voltages, transformer saturation or speaker impedance. Use the same speaker IR for comparisons.

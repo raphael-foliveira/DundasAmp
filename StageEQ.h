@@ -29,7 +29,7 @@ struct StageEQ {
             auto p=[&](int field){return plain(id+field,v[id+field]);};
             Section &extra=c[2*j],&main=c[2*j+1];
             extra={};main={};
-            if(p(bandOn)<.5||(!preview && v[eqBypass+stage]>.5))continue;
+            if(p(bandOn)<.5||(!preview && v[eqSwitch(stage)]>.5))continue;
             int type=int(p(bandKind)),order=1+int(p(bandSlope));
             double g=std::tan(pi*std::min(.47,p(bandHz)/rate)),q=p(bandQ);
             if(isPass(type)){

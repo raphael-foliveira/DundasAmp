@@ -8,13 +8,34 @@ void check(bool value,const char* reason){
     if(!value){std::fprintf(stderr,"FAILED %s\n",reason);std::exit(1);}
 }
 int main(){
+    // Reference is the independent complex six-node solution in CircuitFit.py
+    // at bilinearly warped frequencies, with the fixed x2 recovery.
+    constexpr double referenceGain[3][5]={
+        {1.0786049386327,0.7009813582199,0.7832088582760,1.1691479693936,1.2245704328073},
+        {1.0668352369203,0.6626231451772,0.6674554604069,1.1237350794285,1.2151198560525},
+        {1.0548696609081,0.7034465342552,0.8094674599532,1.2170480711657,1.2846069325745},
+    };
+    for(int mode=0;mode<3;mode++){
+        ToneMatrix matrix;
+        matrix.set(mode,.4,.5,.55,192000);
+        constexpr double hz[]={80,400,790,3000,7200};
+        for(int i=0;i<5;i++){
+            ToneMemory state;
+            double energy=0;
+            for(int n=0;n<38400;n++){
+                double y=state.run(std::sin(2*pi*hz[i]*n/192000),matrix);
+                if(n>=19200)energy+=y*y;
+            }
+            check(std::abs(std::sqrt(energy/9600)-referenceGain[mode][i])<1.e-6,"passive circuit response");
+        }
+    }
     std::mt19937 rng(571);
     std::uniform_real_distribution<double> noise(-.3,.3);
     auto raw=[](Pair x){return x;};
     for(auto& preset:factoryPresets){
-        auto v=defaults; v[irOn]=0; v[bypass]=1; v[pedalOn]=1; v[slot(2,4)]=1;
+        auto v=defaults; v[irOn]=0; v[bypass]=1; v[pedalOn]=1; v[slot(2,4)]=1; v[postBandStart]=1;
         preset.recall([&](int id,double n){v[id]=n;});
-        check(preset.matches(v) && v[irOn]==0 && v[bypass]==1 && v[pedalOn]==1 && v[slot(2,4)]==1,
+        check(preset.matches(v) && v[irOn]==0 && v[bypass]==1 && v[pedalOn]==1 && v[slot(2,4)]==1 && v[postBandStart]==1,
               "factory presets keep bypass, IR, pedal and graphic EQ");
         for(size_t i=0;i<preset.data.size();++i){
             int id=presetIds[i];
@@ -43,11 +64,13 @@ int main(){
         engine.reset(rate);engine.set(defaults);
         for(int n=0;n<30000;n++){
             if(n%127==0){
-                Values v=defaults;
+                Values v=defaults;v[toneMode]=.5*(rng()%3);
+                v[negativeFeedback]=(n/127)%2;
+                v[depthFreq]=(n/127)%2;v[presenceFreq]=1-v[depthFreq];
                 for(int i=1;i<bypass;i++)v[i]=double(rng()%2);
                 for(int i=abGain;i<eqBypass;i++)v[i]=double(rng()%2);
                 // Alternate filter types, gains and slopes at audio block boundaries.
-                for(int stage=0;stage<4;stage++){
+                for(int stage=0;stage<=postStage;stage++){
                     auto b=slot(stage,0);
                     v[b]=1;v[b+bandKind]=(rng()%5)/4.;v[b+bandSlope]=(rng()%4)/3.;
                     v[b+bandDb]=double(rng()%2);v[b+bandHz]=(rng()%2)?.02:.90;

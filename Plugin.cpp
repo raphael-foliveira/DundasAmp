@@ -45,8 +45,8 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
             parameters.addParameter(list);
         } else {
             auto* param=new RangeParameter(title,i,unit,spec.low,spec.high,spec.initial,0,ParameterInfo::kCanAutomate);
-            int field=i>=bandStart && i<master?(int(i)-bandStart)%6:-1;
-            param->setPrecision(isCut(i)||i==pedalFreq||field==bandHz?0:field==bandQ?2:1);
+            int field=eqField(int(i));
+            param->setPrecision(isCut(i)||i==pedalFreq||i==presenceFreq||i==depthFreq||field==bandHz?0:field==bandQ?2:1);
             parameters.addParameter(param);
         }
     }
@@ -105,14 +105,14 @@ bool Controller::load(const std::wstring& path){
 }
 // v2 added Presence, v3 interstage trims, v4 input cuts, slopes, Crunch and pedal.
 // v5 appends stage EQ, v6 adds Master, Sag and Depth.
-// v7 appends five bias values. The IR payload follows the parameter array in every version.
+// v9 appends power feedback and the two band centers. The IR payload follows the parameter array in every version.
 tresult PLUGIN_API Controller::getState(IBStream* stream){
     if(!stream)return kInvalidArgument;
     auto v=snapshot();
     IBStreamer s(stream,kLittleEndian);
     std::lock_guard<std::mutex> lock(control);
     auto& ir=impulse;
-    if(!s.writeInt32(7)||!s.writeDoubleArray(v.data(),parameterCount)||
+    if(!s.writeInt32(9)||!s.writeDoubleArray(v.data(),parameterCount)||
        !s.writeInt32(ir.rate)||!s.writeInt32(ir.channels)||!s.writeInt32(ir.frames())||
        !s.writeInt32(ir.truncated?1:0)||!s.writeInt32(int32(ir.name.size())))return kResultFalse;
     if(ir.frames() && (s.writeRaw(ir.name.data(),ir.name.size()*2)!=ir.name.size()*2 ||
@@ -123,8 +123,8 @@ tresult PLUGIN_API Controller::setState(IBStream* stream){
     if(!stream)return kInvalidArgument;
     IBStreamer s(stream,kLittleEndian);
     Values v=defaults;IR ir;int32 version=0,len=0,cut=0,n=0;
-    if(!s.readInt32(version)||(version<1 || version>7)||
-       !s.readDoubleArray(v.data(),version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:parameterCount)||
+    if(!s.readInt32(version)||(version<1 || version>9)||
+       !s.readDoubleArray(v.data(),version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?toneMode:version==8?negativeFeedback:parameterCount)||
        !s.readInt32(ir.rate)||!s.readInt32(ir.channels)||!s.readInt32(n)||!s.readInt32(cut)||
        !s.readInt32(len)||len<0||len>255||n<0||n>maxTaps)return kResultFalse;
     for(auto a:v)if(!std::isfinite(a))return kResultFalse;
@@ -211,5 +211,5 @@ tresult PLUGIN_API Controller::process(ProcessData& data)
 }
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(dundasamp::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "DundasAmp", 0, "Fx|Distortion", "0.6.1", kVstVersionString, dundasamp::Controller::create)
+           "DundasAmp", 0, "Fx|Distortion", "0.8.0", kVstVersionString, dundasamp::Controller::create)
 END_FACTORY

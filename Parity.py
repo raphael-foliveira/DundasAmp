@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.6.1. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.8.0. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """
@@ -49,7 +49,7 @@ def graphic_cases():
     result.append([1]*4+x[4:])
     return result
 
-def effect(v, ir, vst, graph=None,power=None):
+def effect(v, ir, vst, graph=None,power=None,post=None):
     # Serialization follows the private .rpp fixtures exported by REAPER 7.86.
     legacy = v is OLD_UNITY
     if not legacy:
@@ -68,8 +68,14 @@ def effect(v, ir, vst, graph=None,power=None):
             if power:
                 assert graph
                 data += [x/10 for x in power[:3]]
-                data += [(x+50)/100 for x in power[3:]]
-            core=struct.pack(f'<i{len(data)}d',7 if power and len(power)>3 else 6 if power else 5 if graph else 4,*data)
+                data += [(x+50)/100 for x in power[3:8]]
+            if post:
+                assert len(power)==12 and len(post)==37
+                data += [power[8]/2,post[0]]
+                data += [(x-lo)/(hi-lo) for x,(lo,hi) in zip(post[1:],bounds[4:40])]
+                data += [power[9]/10,(power[10]-1000)/7000,(power[11]-50)/150]
+                assert len(data)==233
+            core=struct.pack(f'<i{len(data)}d',9 if post else 7 if power and len(power)>3 else 6 if power else 5 if graph else 4,*data)
         if ir:
             core += struct.pack('<5i',48000,2,len(IR),0,len(NAME)) + NAME.encode('utf-16le') + IR.tobytes()
         else:
@@ -85,9 +91,11 @@ def effect(v, ir, vst, graph=None,power=None):
     if ir:
         state = struct.pack('<4fI',48000,2,len(IR),0,len(NAME))+NAME.encode()+b'\0'+IR.tobytes()
     else:
-        state = struct.pack('<4fI',0,0,0,0,0)+b'\0'
+        state = struct.pack('<4fI',0,0,0,0,0)  # REAPER writes no terminator for an empty name
     if not legacy:
-        state += struct.pack('<149f',4,*graph) if graph else struct.pack('<f',3)
+        if post:state += struct.pack('<186f',5,*graph,*post)
+        elif graph:state += struct.pack('<149f',4,*graph)
+        else:state += struct.pack('<f',3)
     if state:
         fx += '\n      <JS_SER\n        '+encode(state)+'\n      >'
     return fx
@@ -147,12 +155,46 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
         from Presets import BANK, SLIDERS
         cases,powers=[],[]
         for name,label,values in BANK:
-            sliders=CRUNCH+[0]*9+PEDAL_OFF+[0]*8
+            sliders=CRUNCH+[0]*9+PEDAL_OFF+[0]*12
             for index,val in zip(SLIDERS,values):
                 sliders[index-1]=val
             cases.append((sliders[:36],False))
             powers.append(sliders[36:])
         configurations=[graphic_cases()[1]]*len(cases)
+        empty=[0]+configurations[0][4:40]
+        posts=[empty]*len(cases)
+        for circuit in (1,2):
+            cases.append(cases[0])
+            powers.append(powers[0][:8]+[circuit]+powers[0][9:])
+            posts.append(empty)
+        for kind,hz,gain in [(0,630,5),(1,92,0),(2,130,-3),(3,4600,0),(4,3200,4)]:
+            p=empty.copy()
+            offset=1+6*kind
+            p[offset:offset+6]=[1,kind,hz,gain,.75,kind%4]
+            cases.append(cases[0])
+            powers.append(powers[0])
+            posts.append(p)
+        # Isolate loop gain and both centers with audible band settings.
+        tuned=cases[0][0].copy()
+        tuned[14]=8
+        for nfb,high,low in [(0,3600,105),(10,3600,105),(10,1000,105),
+                            (10,8000,105),(10,3600,50),(10,3600,200)]:
+            cases.append((tuned,False))
+            powers.append([7,4,6]+powers[0][3:9]+[nfb,high,low])
+            posts.append(empty)
+        # Exercise all 30 slots, with an embedded stereo IR and Master off.
+        dense=graphic_cases()[-2]
+        cases.append((cases[0][0],True))
+        powers.append([0]+powers[0][1:])
+        posts.append([0]+dense[4:40])
+        # Independent bypass must recover the exact empty curve.
+        cases.append(cases[0])
+        powers.append(powers[0])
+        posts.append([1]+p[1:])
+        configurations=[configurations[0]]*len(cases)
+        configurations[-2]=dense
+    else:
+        posts=[None]*len(cases)
     channels = 4*len(cases)
     output = root/f'check{sr}-{3 if presets else 2 if bias else int(graphs)}'
     proj = f"""<REAPER_PROJECT 0.1 "7.86/win64" 0
@@ -176,7 +218,7 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
     <FXCHAIN
       SHOW 0
       BYPASS 0 0 0
-      {effect(v,ir,j==0,configurations[i],powers[i])}
+      {effect(v,ir,j==0,configurations[i],powers[i],posts[i])}
       WAK 0 0
     >
     <ITEM
@@ -234,12 +276,13 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
     error = [np.max(np.abs(y[:,i:i+2]-y[:,i+2:i+4])) for i in range(0,channels,4)]
     if presets:
         assert np.isfinite(y).all() and max(error)<2.e-6, error
-        for i in range(len(cases)):
+        np.testing.assert_array_equal(y[:,:4],y[:,-4:])
+        for i in range(len(cases)-1):
             current=y[:,4*i:4*i+2]
             assert np.std(current)>.001
             for j in range(i):
-                assert np.std(current-y[:,4*j:4*j+2])>.001
-        print(sr,"Hz preset max difference",max(error),flush=True)
+                assert np.std(current-y[:,4*j:4*j+2])>(.001 if i<8 else .00001),(i,j)
+        print(sr,"Hz preset, stack, Post EQ and power tuning max difference",max(error),flush=True)
         return
     if bias:
         if not np.isfinite(y).all() or max(error)>2.e-6:

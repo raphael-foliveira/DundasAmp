@@ -95,6 +95,27 @@ int wmain(int argc,wchar_t** argv){
     factoryPresets[0].recall([&](int id,double n){ctl->setParamNormalized(id,n);});
     draw();
     check(run(24000)==raw,"preset reset");audio->setProcessing(false);
+    ctl->setParamNormalized(toneMode,.5);draw();
+    check(run(24000)!=raw,"stack sound");audio->setProcessing(false);
+    click(265,112,MK_CONTROL);
+    check(ctl->getParamNormalized(toneMode)==defaults[toneMode],"stack reset");
+    click(391,112);
+    click(170,190);click(320,213);click(511,193);click(630,214);click(821,192);
+    for(int j=0;j<5;j++){
+        int k=slot(postStage,j);
+        check(ctl->getParamNormalized(k)==1 && plain(k+1,ctl->getParamNormalized(k+1))==
+              (j==0?LowShelf:j==4?HighShelf:Bell),"post placement");
+    }
+    if(argc>10)draw(argv[10]);
+    auto postSound=run(24000);audio->setProcessing(false);check(postSound!=raw,"post sound");
+    auto postState=owned(new MemoryStream);c->getState(postState);
+    click(38,102);
+    check(run(24000)==raw,"post bypass");audio->setProcessing(false);
+    click(798,102);
+    postState->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(postState)==kResultOk && run(24000)==postSound,"post recall");audio->setProcessing(false);
+    draw();click(798,102);click(855,102);
+    check(run(24000)==raw,"post reset");audio->setProcessing(false);
     click(730,36); // Bias
     if(argc>7)draw(argv[7]);
     for(int id=biasA;id<=powerBias;id++)ctl->setParamNormalized(id,.28);
@@ -186,6 +207,28 @@ int wmain(int argc,wchar_t** argv){
         check(std::abs(plain(master+i,ctl->getParamNormalized(master+i))-8.5)<.001,"power control");
         click(x,198,MK_CONTROL);check(ctl->getParamNormalized(master+i)==defaults[master+i],"power reset");
     }
+    click(718,112);
+    if(argc>11)draw(argv[11]);
+    constexpr int controls[]={negativeFeedback,depthFreq,presenceFreq};
+    const char* inputText[]={"8.5\r","82\r","4.8k\r"};
+    constexpr double expected[]={8.5,82,4800};
+    for(int j=0;j<3;j++){
+        int x=115+129*j,id=controls[j];
+        SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(x,198));
+        for(char a:std::string(inputText[j]))SendMessageW(child,WM_CHAR,a,0);
+        check(std::abs(plain(id,ctl->getParamNormalized(id))-expected[j])<.001,"power tuning entry");
+    }
+    auto tuned=owned(new MemoryStream);c->getState(tuned);
+    for(int j=0;j<3;j++)click(115+129*j,198,MK_CONTROL);
+    for(int id:controls)check(ctl->getParamNormalized(id)==defaults[id],"power tuning reset");
+    tuned->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(tuned)==kResultOk,"tuning load");
+    for(int j=0;j<3;j++){
+        int id=controls[j];
+        check(std::abs(plain(id,ctl->getParamNormalized(id))-expected[j])<.001,"tuning state");
+        ctl->setParamNormalized(id,defaults[id]);
+    }
+    draw();click(718,112);click(391,112);click(855,102);
     click(966,35);check(ctl->getParamNormalized(bypass)==1,"power");click(966,35);
     for(int i=0;i<3;i++){
         int x=308+192*i;
@@ -201,11 +244,11 @@ int wmain(int argc,wchar_t** argv){
         click(x,494);check(ctl->getParamNormalized(inputLowSlope+i)==0,"slope off");
     }
     // Projects saved with previous state layouts have neutral interstage gain.
-    for(int version:{1,2,3,4,5,6})for(double oldVoice:{0.,.5,1.}){
+    for(int version:{1,2,3,4,5,6,7,8})for(double oldVoice:{0.,.5,1.}){
         auto state=owned(new MemoryStream);
         state->write(&version,4,nullptr);
         auto v=defaults;v[presence]=.85;v[voice]=oldVoice;v[abGain]=.15;
-        state->write(v.data(),8*(version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:biasA),nullptr);
+        state->write(v.data(),8*(version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?toneMode:negativeFeedback),nullptr);
         int empty[5]={};state->write(empty,sizeof(empty),nullptr);
         state->seek(0,IBStream::kIBSeekSet,nullptr);
         ctl->setParamNormalized(inputLow,.6);ctl->setParamNormalized(inputHigh,.8);
@@ -216,7 +259,8 @@ int wmain(int argc,wchar_t** argv){
               && ctl->getParamNormalized(inputLow)==0 && ctl->getParamNormalized(inputHigh)==0
               && ctl->getParamNormalized(presence)==(version==1?.5:.85),"previous state");
         check(ctl->getParamNormalized(master)==(version<6?0.:v[master]),"legacy master");
-        check(ctl->getParamNormalized(powerBias)==.5,"legacy power bias");
+        check(ctl->getParamNormalized(powerBias)==(version<7?.5:v[powerBias]),"legacy power bias");
+        check(ctl->getParamNormalized(toneMode)==0 && !ctl->getParamNormalized(postBandStart),"legacy tone");
         for(int id=biasA;id<=biasD;id++)check(ctl->getParamNormalized(id)==defaults[id],"legacy preamp bias");
     }
     for(int i=0;i<parameterCount;i++)ctl->setParamNormalized(i,defaults[i]);

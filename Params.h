@@ -15,7 +15,9 @@ enum Id {
     bcLowSlope, bcHighSlope, cdLowSlope, cdHighSlope,
     pedalOn, pedalBass, pedalMid, pedalFreq, pedalTop, pedalDrive, pedalLevel,
     eqBypass, abEqBypass, bcEqBypass, cdEqBypass, bandStart, master=bandStart+24*6, sag, depth,
-    biasA, biasB, biasC, biasD, powerBias, parameterCount
+    biasA, biasB, biasC, biasD, powerBias,
+    toneMode, postBypass, postBandStart, negativeFeedback=postBandStart+36,
+    presenceFreq, depthFreq, parameterCount
 };
 using Values = std::array<double,parameterCount>;
 struct Spec {
@@ -31,7 +33,13 @@ inline Spec slopeSpec(const char* title){return {title,"",0,1,0,{"6 dB/oct","12 
 enum EQField { bandOn, bandKind, bandHz, bandDb, bandQ, bandSlope };
 enum BandShape { Bell, HighPass, LowShelf, LowPass, HighShelf };
 constexpr double smoothQ=.7071067811865475244;
-constexpr int slot(int stage,int band){return bandStart+36*stage+6*band;}
+constexpr int postStage=4;
+constexpr int eqSwitch(int stage){return stage==postStage?postBypass:eqBypass+stage;}
+constexpr int slot(int stage,int band){return (stage==postStage?postBandStart:bandStart+36*stage)+6*band;}
+constexpr int eqField(int id){
+    return id>=postBandStart && id<negativeFeedback?(id-postBandStart)%6:
+           id>=bandStart && id<master?(id-bandStart)%6:-1;
+}
 constexpr int cutId(int stage,int side){return (stage?abLow+2*(stage-1):inputLow)+side;}
 constexpr bool isPass(int type){return type==HighPass || type==LowPass;}
 constexpr double initialQ(int type){return type==Bell?1.:smoothQ;}
@@ -59,10 +67,10 @@ inline const auto specs=[]{
     {"Pedal Mid","dB",-12,12,0},{"Pedal Mid Frequency","Hz",250,2000,800},
     {"Pedal Treble","dB",-12,12,0},{"Pedal Drive","",0,10,0},{"Pedal Level","dB",-12,18,0}
     }};
-    const char* stage[]={"Input","A-B","B-C","C-D"};
+    const char* stage[]={"Input","A-B","B-C","C-D","Post"};
     constexpr double hz[]={70,200,600,1800,5000,12000};
-    for(int i=0;i<4;i++){
-        s[eqBypass+i]={std::string(stage[i])+" EQ Bypass","",0,1,0,{"Active","Bypassed"}};
+    for(int i=0;i<=postStage;i++){
+        s[eqSwitch(i)]={std::string(stage[i])+" EQ Bypass","",0,1,0,{"Active","Bypassed"}};
         for(int b=0;b<6;b++){
             auto name=std::string(stage[i])+" EQ "+std::to_string(b+1)+" ";
             int j=slot(i,b);
@@ -83,6 +91,10 @@ inline const auto specs=[]{
     s[biasC]={"Stage C Bias","%",-50,50,-16};
     s[biasD]={"Stage D Bias","%",-50,50,7.5};
     s[powerBias]={"Power Amp Bias","%",-50,50,5};
+    s[toneMode]={"Tone Stack","",0,2,0,{"Stack 680 pF","Stack 500 pF","Stack 570 pF"}};
+    s[negativeFeedback]={"Negative Feedback","",0,10,2};
+    s[presenceFreq]={"Presence Frequency","Hz",1000,8000,3600};
+    s[depthFreq]={"Depth Frequency","Hz",50,200,105};
     return s;
 }();
 inline bool isCut(int i){return (i>=abLow && i<=cdHigh) || i==inputLow || i==inputHigh;}

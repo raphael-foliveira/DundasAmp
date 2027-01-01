@@ -95,22 +95,6 @@ def stack(pv,orange,bass,mid,treble):
     link(5,-2,1/(rmid*mid))
     return np.linalg.solve(mat,rhs[:,:,None])[:,2,0]
 
-def controls(h):
-    # Fit the three DundasAmp tone controls before Presence and Depth.
-    s=S/(2*np.pi)
-    m=s/790
-    bands=[175/(s+175),m/.72/(1+m/.72+m*m),s/(2600+s)]
-    v=np.arange(101)/10
-    curves=[db(1+(10**((v[:,None]-5)*factor/20)-1)*band)
-            for factor,band in zip((1.6,2.,1.6),bands)]
-    x=[50]*3
-    for _ in range(12):
-        for i in range(3):
-            rem=db(h)-sum(curves[j][x[j]] for j in range(3) if j!=i)
-            x[i]=np.std(rem-curves[i],axis=1).argmin()
-    residual=db(h)-sum(curves[j][x[j]] for j in range(3))
-    return tuple(float(v[i]) for i in x),round(float(np.std(residual)),2)
-
 # Electrical fractions, not front-panel numbers.
 REFS=[("Red",False,False,(.22,.39,.63)),("Orange",False,True,(.18,.66,.47)),
       ("Rhythm",True,False,(.18,.65,.52)),("Lead",True,True,(.16,.53,.58))]
@@ -120,7 +104,12 @@ def verify():
     for (name,pv,variant,positions),(_,_,values) in zip(REFS,BANK[4:]):
         params=dict(zip(SLIDERS,values))
         links=[cuts(h) for h in stages(pv,variant)]
-        tone,error=controls(stack(pv,variant,*positions))
+        b,m,t=positions
+        tone=tuple(round(x,2) for x in (50*b/(1+4*b),10*m,10*t))
+        assert params[45]==(2 if pv else 1 if variant else 0)
+        actual=params[4]/(50-4*params[4]),params[5]/10,params[6]/10
+        error=np.max(abs(db(stack(pv,variant,*positions))-db(stack(pv,variant,*actual))))
+        assert error<.01
         # The 20/22 nF capacitor and 39k + 470k + 1M path need a DC block
         # even below the fit band. Round to the nearest 5 Hz on the panel.
         fc=1/(2*np.pi*(22e-9 if pv else 20e-9)*1.509e6)
@@ -129,7 +118,7 @@ def verify():
             assert (lo,hi)==(params[idx],params[idx+1]),(name,idx,lo,hi)
         assert tone==(params[4],params[5],params[6]),(name,tone)
         assert all(params[i]==0 for i in range(22,30))
-        print(name,"cuts (low, high, fit error)",links,"tone",tone,"RMS error",error)
+        print(name,"cuts (low, high, fit error)",links,"tone",tone,"peak rounding error",round(error,5))
 
 if __name__=="__main__":
     verify()

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.25)
 if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 endif()
-project(DundasAmp VERSION 0.6.1 LANGUAGES C CXX)
+project(DundasAmp VERSION 0.8.0 LANGUAGES C CXX)
 
 
 
@@ -21,7 +21,7 @@ list(APPEND CMAKE_MODULE_PATH "${VST3_SDK_PATH}/cmake/modules")
 set(public_sdk_SOURCE_DIR "${VST3_SDK_PATH}/public.sdk")
 include(SMTG_AddVST3Library)
 
-smtg_add_vst3plugin(DundasAmp Plugin.cpp Editor.cpp Dsp.h Plugin.h Params.h LevelMeter.h Impulse.h "${public_sdk_SOURCE_DIR}/source/vst/vstsinglecomponenteffect.cpp")
+smtg_add_vst3plugin(DundasAmp Plugin.cpp Editor.cpp Dsp.h ToneStack.h StageEQ.h Plugin.h Params.h LevelMeter.h Impulse.h "${public_sdk_SOURCE_DIR}/source/vst/vstsinglecomponenteffect.cpp")
 get_property(dundasamp_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if(SMTG_CREATE_BUNDLE_FOR_WINDOWS AND NOT dundasamp_multi_config)
     # The SDK sets the bundle's binary directory only for multi-config generators.

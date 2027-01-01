@@ -2,7 +2,9 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.6.1** · [Download Windows VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.6.1/DundasAmp-0.6.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.6.1/DundasAmp.jsfx) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
+**0.8.0** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.0/DundasAmp-0.8.0-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.0/DundasAmp.jsfx)
+
+[Power tuning](#power-tuning) · [Tone stack and Post EQ](#tone-stack-and-post-eq) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
 Use **Drive** for preamp distortion and **Master** for power amp breakup. Master automatically compensates for level changes so you can compare settings while leaving **Output** at your preferred level. Shape the signal going into each stage with its own EQ and set how hard it hits. Open **Pedal** for a clean boost or an extra layer of overdrive. Load your own speaker impulse or run the raw amp into your favorite cabinet plug-in.
 
@@ -34,7 +36,7 @@ The second screenshot uses a synthetic test impulse to illustrate the loader. No
 
 ## Amp presets
 
-Use the preset menu at the top right. The four new sounds use the same controls you see on the front panel. Start with the pedal off and empty graphic EQs, then keep the same guitar and cabinet IR as you compare. Preset changes leave the pedal, graphic EQs, IR and bypass alone.
+Use the preset menu at the top right. The four amp-inspired sounds use the same controls you see on the front panel. Start with the pedal off and empty graphic EQs, then keep the same guitar and cabinet IR as you compare. Preset changes leave the pedal, graphic EQs, IR and bypass alone.
 
 | Menu name | What to try | Power Amp Bias |
 | --- | --- | ---: |
@@ -69,20 +71,54 @@ All five controls span −50% to +50%. The percentage describes clipping headroo
 
 ## Power amp
 
-New instances start with **Master 5**, **Sag 4** and **Power Amp Bias +5%**. Play softly, then dig in. The extra compression and harmonics should stand out more on the louder peaks. Depth starts at 0 and Presence at 5, so the power section starts with no added bass or treble boost.
+New instances start with **Master 5**, **Sag 4**, **Negative Feedback 2** and **Power Amp Bias +5%**. Play softly, then dig in. The extra compression and harmonics should stand out more on the louder peaks. Depth starts at 0 and Presence at 5, so the power section starts with no added bass or treble boost.
 
 For a comparison, turn Master to 0, then Ctrl-click it to return to 5. Keep Output and your cabinet IR fixed. Try **Cranked** for more compression and sag.
 
-- **Master** drives the power stage into soft clipping. At zero you hear the original preamp and tone controls with no power amp breakup. From 0 to 1, the power stage fades in at 4× oversampling. At higher settings, peaks compress and harmonics build up.
+- **Master** drives the power stage into soft clipping. At zero you hear the preamp, stack and Post EQ with no power amp breakup. From 0 to 1, the power stage fades in at 4× oversampling. At higher settings, peaks compress and harmonics build up.
 - **Sag** controls how much sustained demand reduces headroom. The supply responds over about 12 ms and recovers with a 135 ms time constant. Try 0 for a firm response and 6 for more compression after the initial attack. It needs Master up and enough input to make a difference.
-- **Depth** emphasizes a broad resonance at 105 Hz, from flat at 0 to +8 dB at 10. **Presence** retains its earlier range of −6 to +6 dB at 3.6 kHz, flat at 5. Both shape what reaches the power-stage knee. Depth uses a fixed frequency and does not infer speaker impedance from the IR.
+- **Depth** adds a broad resonance, from flat at 0 to +8 dB at 10. **Presence** ranges from −6 to +6 dB, flat at 5. Both shape the signal before the power stage clips.
 - **Output** is the independent trim after the IR. Master uses a stereo-linked RMS comparison between the original and driven paths before the IR. It responds quickly to knob motion and averages more slowly after the knob settles. This keeps comparisons close while retaining changing peak levels. Harmonics, playing dynamics and the IR can still change perceived loudness. Leave headroom.
 
 The original path and the driven path share the same oversampling delay. Total plug-in latency remains 20 samples.
 
+## Power tuning
+
+Click **Tune** above Presence. The left side of the faceplate changes to three knobs. Master, Sag, Depth and Presence remain available on the right. Click **Done** to return. The three settings are independent of the Stack selector.
+
+![Power amp tuning in DundasAmp](PowerTuning.png)
+
+| Control | Range | Starting point | What to listen for |
+| --- | --- | --- | --- |
+| Negative Feedback | 0–10 | 2 | Higher values correct more of the power stage’s distortion before it reaches hard clipping. Zero opens the loop. |
+| Depth Freq | 50–200 Hz | 105 Hz | Raise Depth, then sweep to find the weight of a palm mute. At Depth 0 the band is flat. |
+| Presence Freq | 1000–8000 Hz | 3600 Hz | Turn Presence above 5 to bring out pick attack or below 5 to soften a harsh band. At 5 the band is flat. |
+
+For a quick comparison, select **Dual Rectifier Red (Modern)**. Alternate between Negative Feedback 0 and 7, leaving the rest of the preset alone. Try Master around 5–7 with a mix of light and hard attacks. Master compensates for overall level. Feedback has no effect at Master 0. Both tone bands still work with feedback off.
+
+The model uses a feedback loop around the nonlinear power stage. See [circuit notes](CIRCUITS.md#power-amp-feedback) for the inspiration and limits of the amp presets.
+
+## Tone stack and Post EQ
+
+**Bass, Mid and Treble** work together in a passive circuit after stage D. Turning Mid changes how Bass and Treble respond. All three at noon already give a midrange scoop. Set Mid first, balance the lows and highs, then revisit Mid. With Master up, these adjustments also change which frequencies drive the power amp hardest.
+
+Click **Stack** above the knobs to change the network while keeping the preamp and all three knob positions. The number is the treble capacitor value in picofarads.
+
+| Stack | What to listen for | Presets |
+| --- | --- | --- |
+| 680 pF | The treble branch reaches further into the mids. Start here for pick definition. | Tight rhythm, Classic rock, Open clean, Cranked, Red |
+| 500 pF | A higher crossover leaves a deeper dip in the upper mids at the same knob settings. | Orange |
+| 570 pF | A loaded 50 kΩ Mid pot and 22 nF capacitors change the bass and midrange interaction. | Rhythm and Lead |
+
+**Post EQ** opens a separate six-band graph between the tone stack and the power amp. Its curve shows only the adjustments made on that page. It starts empty, works at Master 0 and stays in place when you change amp presets. Click its power icon to compare, or Reset to clear just these six bands.
+
+![Post EQ with five editable bands and the preamp stage selectors below](PostEQ.png)
+
+For a practical comparison, cut 3 dB around 250 Hz on Post EQ. Move the same cut to A → B instead and listen to the palm mutes. The earlier cut changes what distorts. The later cut shapes the sound those four stages have already produced. A boost here can still drive the power amp harder.
+
 ## Graphic EQ
 
-Click any stage header or its **EQ** preview. The graphical editor takes the place of the amp or pedal controls. Switch directly between the four headers. **Close** returns to the previous view. All four EQs keep processing.
+Click any stage header or its **EQ** preview. The graphical editor takes the place of the amp or pedal controls. Switch directly between the four headers. **Close** returns to the previous view. All five EQs keep processing. To open Post EQ, return to the amp face and click **Post EQ**.
 
 ![A to B Graphic EQ with four nodes, a dotted cut curve and four stage previews](GraphicEQ.png)
 
@@ -99,7 +135,7 @@ Bells start at Q 1. Shelves and pass filters start at Q 0.707. Each pass filter 
 - Drag sideways for frequency. Drag vertically for gain (±24 dB) or pass-filter resonance. Scroll a node or hold Ctrl while dragging for Q. Ctrl-scroll a bell or shelf for gain. Shift gives fine control. Alt-drag locks the direction.
 - Right-click a point or use Delete to disable it. Select a numbered slot to view its settings. Toggle the slot with the adjacent power control. The shape menu changes type. Double-click a point to type frequency and use Tab to cycle the available fields.
 - The left switch bypasses only this stage's six graphic slots. **Reset** clears those slots. Cut knobs, gain and the other three stages stay intact. Amp presets preserve graphic settings.
-- The solid line shows the combined linear filter response for that stage. The dotted blue line shows the two cut knobs. Drag the blue L/H handles horizontally to move those same controls. On Input, the gold P points follow the active pedal EQ. Drag to adjust the corresponding pedal knobs. The plot excludes clipping, power-stage dynamics and the IR.
+- The solid line shows the combined linear filter response for that stage. On the four preamp input and interstage pages the dotted blue line shows the two cut knobs. Drag the blue L/H handles horizontally to move those same controls. On Input, the gold P points follow the active pedal EQ. Drag to adjust the corresponding pedal knobs. The plot excludes clipping, power-stage dynamics and the IR.
 
 ## Input pedal
 
@@ -119,7 +155,7 @@ Input low cut → Graphic EQ → Pedal EQ → Pedal Drive → Pedal Level → In
 → Input trim → A → Low cut → Graphic EQ → High cut → Gain → B
                  → Low cut → Graphic EQ → High cut → Gain → C
                  → Low cut → Graphic EQ → High cut → Gain → D
-                 → Bass → Mid → Treble → Presence → Depth → Power stage
+                 → Passive tone stack → Post EQ → Presence → Depth → Power stage
                  → Master level compensation → IR → Output
 ```
 
@@ -132,9 +168,9 @@ Input low cut → Graphic EQ → Pedal EQ → Pedal Drive → Pedal Level → In
 | B → C | Try High cut around 4–6 kHz to soften the attack going into C. Add Gain to increase saturation there. |
 | C → D | Roll off excess edge before the last stage or reduce Gain to leave more room for peaks. |
 
-Turn either cut fully down to **0 Hz** to disable just that filter. Low cuts go up to 450 Hz and high cuts to 18 kHz. Click the **dB/oct** switch under any of the eight cuts for a gentle 6 dB/octave roll-off or a steeper 12 dB/octave Butterworth response. Both are 3 dB down at the displayed frequency. Input cuts default to Off. The fixed 20 Hz DC protection stays in place. The pedal, four filter pairs and four saturation stages run at 4× the project sample rate.
+Turn either cut fully down to **0 Hz** to disable just that filter. Low cuts go up to 450 Hz and high cuts to 18 kHz. Click the **dB/oct** switch under any of the eight cuts for a gentle 6 dB/octave roll-off or a steeper 12 dB/octave Butterworth response. Both are 3 dB down at the displayed frequency. Input cuts default to Off. The fixed 20 Hz DC protection stays in place. The pedal, cuts, four saturation stages, passive network and all five graphic EQs run at 4× the project sample rate. The stack and Post EQ add no latency. A guard clips extreme Post EQ peaks above approximately +18 dBFS internally before the power stage.
 
-**Bass** is a shelf at 175 Hz, **Mid** a bell at 790 Hz and **Treble** a shelf at 2.6 kHz. **Presence** targets pick attack with a broad band at 3.6 kHz, from −6 to +6 dB. All four are flat at 5. **Output** follows the impulse loader. Check the OUT meter after changing an IR or adding gain. Master compensation leaves IR gain intact. There is no gate or final limiter.
+**Output** follows the impulse loader. Check the OUT meter after changing an IR or adding gain. Master compensation leaves IR gain intact. There is no gate or final limiter.
 
 ## Starting points
 
@@ -146,6 +182,8 @@ The **Voice** buttons keep your knob positions. The preset menu recalls the amp 
 | Input | 0 dB | 0 dB | 0 dB |
 | Drive | 7 | 5 | 3 |
 | Bass / Mid / Treble / Presence | 4 / 5 / 5.5 / 5 | 4.5 / 6.5 / 5 / 4.5 | 5 / 5 / 5 / 5 |
+| Negative Feedback | 2 | 3.5 | 6 |
+| Presence / Depth Freq | 3600 / 105 Hz | 3000 / 115 Hz | 4200 / 100 Hz |
 | Input low / high cut | Off / Off | 70 / 8000 Hz | Off / Off |
 | A → B low / high cut | 150 / 8500 Hz | 85 / 9500 Hz | 45 / 12000 Hz |
 | B → C low / high cut | 105 / 6800 Hz | 55 / 7200 Hz | 30 / 10500 Hz |
@@ -154,7 +192,7 @@ The **Voice** buttons keep your knob positions. The preset menu recalls the amp 
 | Filter slopes | 6 dB/oct | 6 dB/oct | 6 dB/oct |
 | Output | −12 dB | −8 dB | −3 dB |
 
-These three presets use Master 5, Sag 4 and Depth 0. All four original presets use Power Amp Bias +5%. **Cranked** starts from Classic rock, then sets Drive to 3, Master to 8, Sag to 6 and Depth to 3.
+These three presets use Master 5, Sag 4 and Depth 0. All four original presets use Power Amp Bias +5%. **Cranked** starts from Classic rock, then sets Drive to 3, Master to 8, Sag to 6, Depth to 3 and Negative Feedback to 1.
 
 Drag vertically to adjust a knob. Hold Shift for fine changes or Ctrl-click to reset. In VST3, double-click to type a value and press Enter. Enter filter frequencies in Hz. In JSFX, **Native sliders** reveals REAPER's numeric controls.
 
@@ -175,7 +213,7 @@ Drop a WAV onto either editor or use **Load IR** in the VST3. Use the IR power s
 
 **REAPER JSFX** — Use the included DundasAmp.jsfx. In REAPER, choose **Options → Show REAPER resource path in explorer/finder**. Put the file in `Effects/DundasDSP/` under that folder, creating the directory if needed. Rescan and search for **JS: DundasAmp**.
 
-**Upgrading** — Back up the previous version outside the scan paths. The VST3 class ID and existing parameter IDs are unchanged. Opening a saved project preserves the existing Master and bias values, including 0. Selecting a factory preset or resetting a control recalls the new defaults. Projects saved with 0.5.x or 0.6.0 keep their bias settings. Older projects start with the original four preamp biases and power amp bias at 0%. Existing 0.3.0 settings load with all graphic bands disabled, Master and Depth at zero and Sag at 4. Pre-0.3.0 states also start with input cuts and pedal off and 6 dB/octave slopes. Old Unity states load with power off when the old state data is present. Check any Voice automation. Clean and High Gain retain the old Clean and Tight positions, but the former Unity automation value now selects Crunch. Move dry sections to the bypass lane. Save a copy before upgrading because older versions cannot read the new state layout.
+**Upgrading** — Sessions saved before 0.8.0 start with Negative Feedback 2 and the original Presence and Depth centers. For earlier open-loop breakup, turn Negative Feedback to 0. Projects from before 0.7.0 also use the new passive stack.
 
 ## Build and test
 
@@ -190,6 +228,6 @@ python Parity.py build/VST3/Release/DundasAmp.vst3
 
 The SDK validator runs during the build. To edit the preset bank, change Presets.py and run `python Presets.py`. This updates both the included C++ data and the standalone JSFX. Use `python Presets.py --check` to verify they agree. Run `python CircuitFit.py` to reproduce the filter and tone calculations with NumPy. The last command requires Python, NumPy and REAPER for Windows. It renders synthetic test signals in separate instances with a temporary configuration. See [validation results](TESTS.md) for coverage and limitations.
 
-The two formats share parameter ranges and audio behavior. Their project states are independent. The first 14 VST3 parameters correspond to JSFX sliders 1–14. VST3 ID 14 is host bypass, corresponding to JSFX slider 21. Presence, interstage trims and input cuts use IDs and slider numbers 15–20. VST3 IDs 21–35 correspond to JSFX sliders 22–36 for slopes and pedal controls. The VST3 exposes EQ bypasses on IDs 36–39, six fields per slot on IDs 40–183 and Master, Sag and Depth on IDs 184–186. JSFX stores the graphic slots in project state rather than native slider lanes and exposes Master, Sag and Depth on sliders 37–39. VST3 IDs 187–191 and JSFX sliders 40–44 control bias for A, B, C, D and the power amp in order. If you change the signal path, update both implementations and run the comparison.
+The two formats share parameter ranges and audio behavior. Their project states are independent. The first 14 VST3 parameters correspond to JSFX sliders 1–14. VST3 ID 14 is host bypass, corresponding to JSFX slider 21. Presence, interstage trims and input cuts use IDs and slider numbers 15–20. VST3 IDs 21–35 correspond to JSFX sliders 22–36 for slopes and pedal controls. The VST3 exposes EQ bypasses on IDs 36–39, six fields per slot on IDs 40–183 and Master, Sag and Depth on IDs 184–186. JSFX stores the graphic slots in project state rather than native slider lanes and exposes Master, Sag and Depth on sliders 37–39. VST3 IDs 187–191 and JSFX sliders 40–44 control bias for A, B, C, D and the power amp in order. Tone stack selection uses VST3 ID 192 and JSFX slider 45. Post EQ uses ID 193 for bypass and IDs 194–229 for the six slots. JSFX stores Post EQ in project state with the other four graphs. VST3 IDs 230–232 and JSFX sliders 46–48 control Negative Feedback, Presence Frequency and Depth Frequency, respectively. If you change the signal path, update both implementations and run the comparison.
 
 The editor follows the conventions of [DundaStrip](https://github.com/raphael-foliveira/DundaStrip) and [DundasBus](https://github.com/raphael-foliveira/DundasBus).

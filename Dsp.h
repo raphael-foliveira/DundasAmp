@@ -78,20 +78,11 @@ template<int N> struct Halfband {
 };
 struct Tone {
     double pedalLowK,pedalHighK,splitK,smoothK;
-    double dc1,dc4,bassK,topK,b0,a1,a2,p0,p1,p2,d0,d1,d2,attack,release;
+    double dc1,dc4,attack,release;
     void prepare(double rate){
         pedalLowK=pole(180,4*rate);pedalHighK=pole(2600,4*rate);
         splitK=pole(720,4*rate);smoothK=pole(4400,4*rate);
         dc1=pole(20,rate);dc4=pole(12,4*rate);
-        bassK=pole(175,rate);topK=pole(2600,rate);
-        double w=2*pi*790/rate,alpha=std::sin(w)/1.44;
-        b0=alpha/(1+alpha);a1=-2*std::cos(w)/(1+alpha);a2=(1-alpha)/(1+alpha);
-        // Parallel constant-peak bandpass. At a gain of zero the signal
-        // passes unchanged. This targets pick attack below a typical IR rolloff.
-        w=2*pi*std::min(3600.,.44*rate)/rate;alpha=std::sin(w)/2;
-        p0=alpha/(1+alpha);p1=-2*std::cos(w)/(1+alpha);p2=(1-alpha)/(1+alpha);
-        w=2*pi*105/rate;alpha=std::sin(w)/1.7;
-        d0=alpha/(1+alpha);d1=-2*std::cos(w)/(1+alpha);d2=(1-alpha)/(1+alpha);
         attack=1-std::exp(-1/(.012*rate));release=1-std::exp(-1/(.135*rate));
     }
 };
@@ -99,15 +90,20 @@ struct Boost {
     double mix=0,bass=0,mid=0,freq=0,top=0,push=0,driveMix=0,level=1;
 };
 #include "StageEQ.h"
+#include "ToneStack.h"
 struct Shape {
-    StageEQ stageEQ[4];
+    StageEQ stageEQ[postStage+1];
+    ToneMatrix stack;
     Boost pedal;
     double powerMix=0,push=0,droop=0,resonance=0;
+    double loopGain=0;
+    // Native and 4x paths have different bilinear warping.
+    double upperK[2]{},lowerK[2]{};
     double bias[5]{};
-    double g[4]{},eq[4]{},cut[8]{},on[8]{},steep[8]{},level=0,wet=0,ir=0;
+    double g[4]{},attackGain=0,cut[8]{},on[8]{},steep[8]{},level=0,wet=0,ir=0;
     void set(const Values& v,double rate){
         auto p=[&](int i){return plain(i,v[i]);};
-        for(int i=0;i<4;i++)stageEQ[i].set(v,i,4*rate);
+        for(int i=0;i<=postStage;i++)stageEQ[i].set(v,i,4*rate);
         for(int i=0;i<5;i++)bias[i]=p(biasA+i)/100.;
         double in=p(inputTrim),d=p(drive);
         const int mode=int(p(voice));
@@ -116,6 +112,12 @@ struct Shape {
         push=.24*(gain(2.8*p(master))-1);
         droop=.1*p(sag);
         resonance=gain(.8*p(depth))-1;
+        loopGain=.2*p(negativeFeedback);
+        for(int i=0;i<2;i++){
+            double sr=i?4*rate:rate;
+            upperK[i]=pole(p(presenceFreq),sr);
+            lowerK[i]=pole(p(depthFreq),sr);
+        }
         pedal={p(pedalOn),gain(p(pedalBass))-1,gain(p(pedalMid))-1,
                pole(p(pedalFreq),4*rate),gain(p(pedalTop))-1,
                1+.24*amount*amount,std::min(1.,amount),gain(p(pedalLevel))};
@@ -130,14 +132,14 @@ struct Shape {
         // Combine each interstage trim with the destination stage drive.
         // The product is smoothed before it hits the nonlinear transfer.
         for(int i=0;i<3;i++)g[i+1]*=gain(p(abGain+i));
-        for(int i=0;i<3;i++)eq[i]=gain((p(bass+i)-5)*(i==1?2.:1.6))-1;
+        stack.set(int(p(toneMode)),v[bass],v[middle],v[treble],4*rate);
         for(int i=0;i<8;i++){
             double hz=p(i<2?inputLow+i:abLow+i-2);
             steep[i]=p(inputLowSlope+i);
             cut[i]=pole(std::max(i%2?100.:5.,hz),4*rate);
             on[i]=hz>0;
         }
-        eq[3]=gain((p(presence)-5)*1.2)-1;
+        attackGain=gain((p(presence)-5)*1.2)-1;
         level=gain(p(outputTrim));wet=p(bypass)<.5;ir=p(irOn);
     }
     bool advance(const Shape& t,double k){
@@ -148,14 +150,20 @@ struct Shape {
         };
         for(int i=0;i<5;i++)chase(bias[i],t.bias[i]);
         for(int i=0;i<4;i++)chase(g[i],t.g[i]);
-        for(int i=0;i<4;i++)chase(eq[i],t.eq[i]);
+        chase(attackGain,t.attackGain);
         for(int i=0;i<8;i++){chase(cut[i],t.cut[i]);chase(on[i],t.on[i]);chase(steep[i],t.steep[i]);}
-        for(int i=0;i<4;i++)stageEQ[i].advance(t.stageEQ[i],chase);
+        for(int i=0;i<=postStage;i++)stageEQ[i].advance(t.stageEQ[i],chase);
+        for(int r=0;r<4;r++)for(int c=0;c<4;c++)chase(stack.row[r][c],t.stack.row[r][c]);
         auto& b=t.pedal;
         chase(pedal.mix,b.mix);chase(pedal.bass,b.bass);chase(pedal.mid,b.mid);
         chase(pedal.freq,b.freq);chase(pedal.top,b.top);chase(pedal.push,b.push);
         chase(pedal.driveMix,b.driveMix);chase(pedal.level,b.level);
         chase(powerMix,t.powerMix);chase(push,t.push);
+        chase(loopGain,t.loopGain);
+        for(int i=0;i<2;i++){
+            chase(upperK[i],t.upperK[i]);
+            chase(lowerK[i],t.lowerK[i]);
+        }
         chase(droop,t.droop);chase(resonance,t.resonance);
         chase(level,t.level);chase(wet,t.wet);chase(ir,t.ir);
         return active;
@@ -184,35 +192,46 @@ struct Pedal {
         return x+b.mix*(y*b.level-x);
     }
 };
-struct TonePath {
-    OnePole lo,hi;
-    double s1=0,s2=0,p1=0,p2=0,r1=0,r2=0;
-    double process(double y,const Tone& t,const Shape& p){
-        y+=p.eq[0]*lo.low(y,t.bassK);
-        double m=t.b0*y+s1;
-        s1=s2-t.a1*m;s2=-t.b0*y-t.a2*m;
+// Trapezoidal state variable bandpass. Normalized peak gain remains
+// unity while the center moves, including at the native-rate Nyquist guard.
+struct PowerBand {
+    double s1=0,s2=0;
+    double run(double x,double k,double damping){
+        double h=1-k,den=h*h+damping*k*h+k*k;
+        double bp=(h*h*s1+k*h*(x-s2))/den;
+        double lp=s2+(k*h*s1+k*k*(x-s2))/den;
+        s1=2*bp-s1;s2=2*lp-s2;
         if(std::abs(s1)<1.e-24)s1=0;
         if(std::abs(s2)<1.e-24)s2=0;
-        y+=p.eq[1]*m;
-        y+=p.eq[2]*(y-hi.low(y,t.topK));
-        double upper=t.p0*y+p1;
-        p1=p2-t.p1*upper;p2=-t.p0*y-t.p2*upper;
-        if(std::abs(p1)<1.e-24)p1=0;
-        if(std::abs(p2)<1.e-24)p2=0;
-        y+=p.eq[3]*upper;
-        double bottom=t.d0*y+r1;
-        r1=r2-t.d1*bottom;r2=-t.d0*y-t.d2*bottom;
-        if(std::abs(r1)<1.e-24)r1=0;
-        if(std::abs(r2)<1.e-24)r2=0;
-        return y+p.resonance*bottom;
+        return damping*bp;
+    }
+};
+struct TonePath {
+    PowerBand upper,lower;
+    double process(double y,const Shape& p,int os){
+        y+=p.attackGain*upper.run(y,p.upperK[os],1.);
+        return y+p.resonance*lower.run(y,p.lowerK[os],1/.85);
     }
 };
 // Bias redistributes headroom without adding a DC input or changing
 // the slope at the origin. The power-stage reference stays centered.
 inline double headroom(double x,double bias){return x<0?1-bias:1+bias;}
-inline double powerScale(double u,double ref,double bias){
+// Solve v = x + k*(x - F(v)) without adding a sample of delay.
+// Work in ratios r=v/x so the solver never divides by the input. The
+// derivative of F is supply*(1+(u*r)^4)^(-5/4), hence the denominator
+// is always >= 1. Keep the level reference outside this feedback loop.
+inline double powerScale(double u,double ref,double bias,double k,double supply){
     u/=headroom(u,bias);
-    return std::sqrt(std::sqrt((1+ref*ref*ref*ref)/(1+u*u*u*u)));
+    double r=1;
+    if(k>0)for(int i=0;i<4;i++){
+        double a=u*r;
+        double q=1/(1+a*a*a*a),s=supply*std::sqrt(std::sqrt(q));
+        double step=(1+k-r*(1+k*s))/(1+k*s*q);
+        r+=step;
+        if(std::abs(step)<1.e-9)break;
+    }
+    u*=r;
+    return supply*r*std::sqrt(std::sqrt((1+ref*ref*ref*ref)/(1+u*u*u*u)));
 }
 // A leaky estimate of load reduces headroom during sustained current draw.
 struct PowerAmp {
@@ -224,7 +243,7 @@ struct PowerAmp {
         if(load<1.e-24)load=0;
         const double drop=p.droop*load;
         double u=z/(1-.46*drop),ref=.5*p.push;
-        return x*(1-.13*drop)*powerScale(u,ref,p.bias[4]);
+        return x*powerScale(u,ref,p.bias[4],p.loopGain,1-.13*drop);
     }
 };
 struct Channel {
@@ -239,7 +258,8 @@ struct Channel {
     OnePole pushedDC;
     double driven=0;
     Cut cuts[8];
-    StageState filters[4];
+    StageState filters[postStage+1];
+    ToneMemory stack;
     double dry[latency]{};
     static double valve(double x,double bias){
         double u=x/headroom(x,bias);
@@ -265,21 +285,25 @@ struct Channel {
             y=link(4,valve(-y*p.g[1],p.bias[1]));
             y=link(6,valve(-y*p.g[2],p.bias[2]));
             y=valve(y*p.g[3],p.bias[3]);
-            return y-dcPre.low(y,t.dc4);
+            y-=dcPre.low(y,t.dc4);
+            y=stack.run(y,p.stack);
+            // Six coincident boosts can exceed +100 dB. Bound the power
+            // input before the matching detector, leaving 18 dB headroom.
+            return std::clamp(filters[postStage].run(y,p.stageEQ[postStage]),-8.,8.);
         };
         // Feed two phase-matched decimators from the same 4x preamp.
-        // The native-rate path preserves the original tone at Master zero.
+        // Both paths share the passive stack and Post EQ, even at Master zero.
         double powerSamples[4];int n=0;
         auto process=[&](double a){
             double raw=pre(a);
-            powerSamples[n++]=power.run(loudTone.process(raw,os,p),os,p);
+            powerSamples[n++]=power.run(loudTone.process(raw,p,1),os,p);
             return raw;
         };
         double clean=up2.run(x,[&](double u){return up4.run(u,process);});
         double first=power4.decimate(powerSamples[0],powerSamples[1]);
         double second=power4.decimate(powerSamples[2],powerSamples[3]);
         double pushed=power2.decimate(first,second);
-        double y=baseTone.process(clean,t,p);
+        double y=baseTone.process(clean,p,0);
         driven=pushed-pushedDC.low(pushed,t.dc1);
         return y-dcOut.low(y,t.dc1);
     }

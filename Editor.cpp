@@ -103,7 +103,7 @@ struct StageDisplay {
         return a||b;
     }
 };
-enum Action { loadIR=parameterCount,clearIR,presets,pedalPage,midBoost,flatBoost,biasPage,resetBias,stagePage,bandPick,bandMenu,orderMenu,
+enum Action { loadIR=parameterCount,clearIR,presets,pedalPage,midBoost,flatBoost,biasPage,resetBias,powerPage,stagePage,bandPick,bandMenu,orderMenu,
               resetGraph,closeGraph,graphArea,graphPoint };
 struct Zone {int id,choice;RectF bounds;};
 class Editor final : public CPluginView {
@@ -266,8 +266,13 @@ private:
                 if(i<parameterCount && !specs[i].steps()){typing=i;dirty=true;}
                 return 0;
             }
+            if(i==powerPage){
+                if(msg==WM_LBUTTONDOWN){tuning=!tuning;hover=-1;dirty=true;}
+                return 0;
+            }
             if(i==pedalPage || i==biasPage){
                 if(msg==WM_LBUTTONDOWN){
+                    tuning=false;
                     showPedal=i==pedalPage && graph<0 && !showPedal;
                     showBias=i==biasPage && (graph>=0 || !showBias);
                     openGraph(-1);
@@ -288,8 +293,20 @@ private:
             if(i==clearIR){if(msg==WM_LBUTTONDOWN && ir.frames())load(L"");return 0;}
             if(i==presets){if(msg==WM_LBUTTONDOWN)recall();return 0;}
             if(w&MK_CONTROL){
-                if(i>=bandStart && i<master && (i-bandStart)%6==bandQ)setReal(i,initialQ(typeOf(i-bandQ)));
+                if(eqField(i)==bandQ)setReal(i,initialQ(typeOf(i-bandQ)));
                 else change(i,defaults[i]);
+                return 0;
+            }
+            if(i==toneMode){
+                if(msg!=WM_LBUTTONDOWN)return 0;
+                HMENU menu=CreatePopupMenu();
+                if(!menu)return 0;
+                for(int j=0;j<=specs[i].steps();j++)
+                    AppendMenuW(menu,MF_STRING|(j==int(val(i))?MF_CHECKED:0),j+1,wide(specs[i].options[j]).c_str());
+                POINT p{};GetCursorPos(&p);
+                int r=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);
+                DestroyMenu(menu);
+                if(r)setReal(i,r-1);
                 return 0;
             }
             if(z.choice>=0){change(i,specs[i].norm(z.choice));return 0;}
@@ -326,7 +343,7 @@ private:
             if(id>=0 && id<parameterCount && drag<0){
                 int steps=specs[id].steps();
                 double inc=steps?1./steps:((w&MK_SHIFT)?.001:.01);
-                if(id>=bandStart && id<master)inc=w&MK_SHIFT?.003:.02;
+                if(eqField(id)>=0)inc=w&MK_SHIFT?.003:.02;
                 change(id,adjustField(id,v[id],(GET_WHEEL_DELTA_WPARAM(w)>0?inc:-inc)));
             }
             return 0;
@@ -518,8 +535,9 @@ private:
     Str readout(int id)const{
         if(typing==id)return typed+L"|";
         const double x=plain(id,v[id]);
-        if(id>=biasA)return (x>.049?L"+":L"")+num(std::abs(x)<.05?0:x)+L"%";
-        if(id==pedalFreq)return num(x,0)+L" Hz";
+        if(id>=biasA && id<=powerBias)return (x>.049?L"+":L"")+num(std::abs(x)<.05?0:x)+L"%";
+        if(id==bass && std::abs(x*10-std::round(x*10))>.0001)return num(x,2);
+        if(id==pedalFreq||id==depthFreq||id==presenceFreq)return num(x,0)+L" Hz";
         if(id==pedalDrive && x==0)return L"Clean";
         if(isCut(id))return x==0?L"Off":x>=1000?num(x/1000,2)+L" kHz":num(x,0)+L" Hz";
         if(id==pedalBass||id==pedalMid||id==pedalTop||id==pedalLevel||id==inputTrim||id==outputTrim||(id>=abGain && id<=cdGain))return (x>.049?L"+":L"")+num(x)+L" dB";
@@ -588,7 +606,7 @@ private:
                 float last=0;
                 for(int px=-46;px<=46;px++){
                     double u=px/12.;
-                    double y=j==4?u*powerScale(u,0,b):Channel::valve(u,b);
+                    double y=j==4?u*powerScale(u,0,b,.2*val(negativeFeedback),1):Channel::valve(u,b);
                     float next=252.f-float(10*y);
                     if(px>-46)a.line(x+px-1,last,x+px,next,pass?tint:muted,pass?1.7f:1.f);
                     last=next;
@@ -650,10 +668,36 @@ private:
             a.line(x+(w+105)/2,117,x+w,117,fade(ink,105));
             a.text(text,x,105,w,22,11,ink,true);
         };
-        heading(65,360,L"P R E A M P",ice);
-        heading(465,296,L"P O W E R   A M P",lilac);
+        if(tuning){
+            heading(64,361,L"F E E D B A C K",lilac);
+            const wchar_t* names[]={L"NEG. FEEDBACK",L"DEPTH FREQ",L"PRESENCE FREQ"};
+            constexpr int ids[]={negativeFeedback,depthFreq,presenceFreq};
+            for(int j=0;j<3;j++){
+                int id=ids[j];float x=115.f+129*j;
+                a.text(names[j],x-64,126,128,22,12.5f,hover==id?lilac:white,true);
+                dial(a,x,198,30,id,lilac);
+                a.text(readout(id),x-60,239,120,25,14,typing==id?white:lilac,true);
+                zones.push_back({id,-1,{x-64,124,128,145}});
+            }
+        }else{
+            heading(51,146,L"P R E A M P",ice);
+            a.box(209,101,137,23,field,hover==toneMode?ice:edge,6);
+            a.text(wide(specs[toneMode].options[int(val(toneMode))]),211,101,117,23,12,ice,true);
+            a.line(328,111,332,115,ice,1.5f);a.line(332,115,336,111,ice,1.5f);
+            zones.push_back({toneMode,-1,{209,101,137,23}});
+            bool edited=false;
+            for(int j=0;j<6;j++)edited|=v[slot(postStage,j)]>.5;
+            auto ink=v[postBypass]>.5?muted:ice;
+            a.box(353,101,83,23,edited?shade(ink,.2f):field,hover==stagePage||edited?ink:edge,6);
+            a.text(L"Post EQ",353,101,83,23,12,ink,true);
+            zones.push_back({stagePage,postStage,{353,101,83,23}});
+        }
+        heading(465,202,L"P O W E R   A M P",lilac);
+        a.box(678,101,83,23,tuning?shade(lilac,.2f):field,hover==powerPage||tuning?lilac:edge,6);
+        a.text(tuning?L"Done":L"Tune",678,101,83,23,12,lilac,true);
+        zones.push_back({powerPage,-1,{678,101,83,23}});
         a.text(L"T R I M",786,105,72,22,11,mint,true);
-        for(int i=0;i<10;i++){
+        for(int i=tuning?5:0;i<10;i++){
             int id=order[i];float x=float(centers[i]);
             Color tint=id==drive?gold:id==inputTrim||id==outputTrim?mint:i>=5?lilac:ice;
             a.text(labels[i],x-40,126,80,22,12.5f,hover==id?tint:white,true);
@@ -745,9 +789,9 @@ private:
             L"Clean leaves headroom. Crunch pushes the later stages. High Gain drives the whole chain harder.",
             L"Adjust the level into stage A. Aim for DI peaks near −12 dBFS.",
             L"Increase gain across all four stages. Try 3 for Clean, 5 for Crunch and 7 for High Gain.",
-            L"Low shelf at 175 Hz. Set to 5 for flat.",
-            L"Midrange at 790 Hz. Set to 5 for flat.",
-            L"High shelf at 2.6 kHz. Set to 5 for flat.",
+            L"These controls interact. Try setting Mid first, then adjust Bass and Treble. Use Post EQ for precise corrections.",
+            L"Mid changes the depth of the scoop and affects how Bass and Treble respond. Noon has a natural scoop.",
+            L"Treble blends the upper branch of the stack with the Bass and Mid network.",
             L"Output level after the impulse response. Watch the OUT meter for peaks.",
             L"Switch the loaded impulse in or out. The file stays saved in the project.",
             L"Reduce bass before stage B for tighter palm mutes. Enter Hz or turn to 0 for Off.",
@@ -757,7 +801,7 @@ private:
             L"Control how much low end reaches stage D. Enter Hz or turn to 0 for Off.",
             L"Roll off top end before the final stage. Enter Hz or turn to 0 for Off.",
             L"Bypass the entire plug-in with latency compensation.",
-            L"Power amp Presence shapes attack at 3.6 kHz. Set to 5 for flat, 0 for −6 dB or 10 for +6 dB.",
+            L"Presence shapes attack. 5 is flat. Use Power Amp > Tune to move the center frequency.",
             L"Gain after the A → B filters. Adjust how hard stage B clips. Ctrl-click for 0 dB.",
             L"Gain after the B → C filters. Adjust the main clipping stage. Ctrl-click for 0 dB.",
             L"Gain after the C → D filters. Drive the last stage before the tone controls. Ctrl-click for 0 dB.",
@@ -782,22 +826,28 @@ private:
         auto text=error?L"Could not read that WAV. Choose a non-silent mono or stereo PCM or float impulse.":
             v[bypass]>.5?L"Bypassed. Click the power button to return to the amp.":
             tip>=inputLowSlope && tip<=cdHighSlope?L"Click to switch slope. 6 dB/oct is gradual. 12 dB/oct cuts more steeply at the same frequency.":
+            tip==toneMode?L"Choose a passive tone stack by treble capacitor. The 570 pF circuit also uses a loaded 50 kΩ Mid control.":
+            tip==powerPage?L"Tune the power amp feedback and both frequency centers. Done returns to the preamp.":
+            tip==negativeFeedback?L"Negative feedback corrects power amp distortion. 0 opens the loop. Raise Master to hear the change in breakup.":
+            tip==depthFreq?L"Move the low resonance from 50 to 200 Hz. Raise Depth above 0 to hear it.":
+            tip==presenceFreq?L"Move the attack band from 1000 to 8000 Hz. Turn Presence away from 5 to hear it.":
             tip==master?L"Master 5 adds mild breakup with level matching. Turn down to 0 for preamp alone, or try 7–9 for more compression.":
             tip==sag?L"Adjust supply compression under sustained playing. Turn up Master to hear it. Lower Sag keeps the attack firm.":
-            tip==depth?L"Power amp resonance at 105 Hz. 0 is flat, 10 adds 8 dB before power compression.":
+            tip==depth?L"Depth adds up to 8 dB of low resonance. Set the center frequency under Power Amp > Tune.":
             tip==biasPage?L"Adjust the clipping balance of each gain stage. Click Amp to return.":
             tip==resetBias?L"Restore all five factory bias settings. Other controls stay unchanged.":
             tip==powerBias?L"Power amp bias gives positive peaks more room at +5%. Raise Master to hear more of the asymmetry.":
             tip>=biasA && tip<=biasD?L"Positive gives positive peaks more room. Negative does the reverse. Ctrl-click to restore this stage.":
-            tip==stagePage?L"Click a stage header to edit its graphic EQ. The curve preview includes the two cut knobs.":
+            tip==stagePage?L"Post EQ shapes the signal after stage D and before power compression. Click a stage header for its own EQ.":
             graph>=0 && (tip<0||tip>=eqBypass)?graphHint():
             tip>=eqBypass && tip<parameterCount?L"Adjust the selected EQ band.":
             tip>=0 && tip<=flatBoost?tips[tip>=loadIR?tip-loadIR+eqBypass-8:tip>cdHighSlope?tip-8:tip]:
+            tuning && graph<0?L"Raise Master to hear feedback. Depth 0 and Presence 5 are flat. Click Done to return to the preamp.":
             showBias?L"Bias changes which side clips first. Gray shows the factory setting. Raise Master to hear power amp bias.":
             showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.6.1",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.8.0",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {
@@ -850,7 +900,7 @@ private:
     HWND window=nullptr;
     ULONG_PTR graphicsToken=0;
 
-    bool dirty=true,error=false,showPedal=false,showBias=false;
+    bool dirty=true,error=false,showPedal=false,showBias=false,tuning=false;
     IR ir;
     unsigned rev=~0u;
     Values v=defaults;

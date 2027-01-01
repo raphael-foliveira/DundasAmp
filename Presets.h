@@ -5,7 +5,7 @@ constexpr int presetIds[]={
     voice,inputTrim,drive,bass,middle,treble,outputTrim,
     abLow,abHigh,bcLow,bcHigh,cdLow,cdHigh,presence,abGain,bcGain,cdGain,inputLow,inputHigh,
     inputLowSlope,inputHighSlope,abLowSlope,abHighSlope,bcLowSlope,bcHighSlope,cdLowSlope,cdHighSlope,
-    master,sag,depth,biasA,biasB,biasC,biasD,powerBias
+    master,sag,depth,biasA,biasB,biasC,biasD,powerBias,toneMode,negativeFeedback,presenceFreq,depthFreq
 };
 struct FactoryPreset {
     const wchar_t* name;
