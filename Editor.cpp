@@ -1,6 +1,7 @@
 #include "Plugin.h"
 #include "Dsp.h"
 #include "Presets.h"
+#include "StackResponse.h"
 
 #include "public.sdk/source/common/pluginview.h"
 #include "pluginterfaces/base/keycodes.h"
@@ -103,7 +104,7 @@ struct StageDisplay {
         return a||b;
     }
 };
-enum Action { loadIR=parameterCount,clearIR,presets,pedalPage,midBoost,flatBoost,biasPage,resetBias,powerPage,stagePage,bandPick,bandMenu,orderMenu,
+enum Action { loadIR=parameterCount,clearIR,presets,pedalPage,midBoost,flatBoost,biasPage,resetBias,powerPage,stackPage,stackPick,stagePage,bandPick,bandMenu,orderMenu,
               resetGraph,closeGraph,graphArea,graphPoint };
 struct Zone {int id,choice;RectF bounds;};
 class Editor final : public CPluginView {
@@ -242,6 +243,7 @@ private:
         return {-1,-1,{}};
     }
     #include "EditorGraph.inc"
+    #include "EditorStack.inc"
     void tick(){
         sync();
         double t=seconds();
@@ -261,18 +263,28 @@ private:
             SetFocus(h);finishType(true);endDrag();
             auto z=hit(x,y);int i=z.id;
             if(i<0)return 0;
+            if(i==stagePage)showStack=false;
             if(i>=stagePage){graphClick(z,x,y,msg,w);return 0;}
             if(msg==WM_RBUTTONDOWN){
                 if(i<parameterCount && !specs[i].steps()){typing=i;dirty=true;}
                 return 0;
             }
+            if(i==stackPage || i==stackPick){
+                if(msg!=WM_LBUTTONDOWN)return 0;
+                if(i==stackPick || (w&MK_CONTROL)){
+                    int n=i==stackPick?z.choice:2;
+                    setReal(slopeR,stackR[n]);setReal(trebleCap,stackC[n]);change(midNetwork,0);
+                }else showStack=!showStack;
+                stackProbe=-1;hover=-1;dirty=true;InvalidateRect(h,nullptr,FALSE);return 0;
+            }
             if(i==powerPage){
+                showStack=false;
                 if(msg==WM_LBUTTONDOWN){tuning=!tuning;hover=-1;dirty=true;}
                 return 0;
             }
             if(i==pedalPage || i==biasPage){
                 if(msg==WM_LBUTTONDOWN){
-                    tuning=false;
+                    tuning=showStack=false;
                     showPedal=i==pedalPage && graph<0 && !showPedal;
                     showBias=i==biasPage && (graph>=0 || !showBias);
                     openGraph(-1);
@@ -297,18 +309,6 @@ private:
                 else change(i,defaults[i]);
                 return 0;
             }
-            if(i==toneMode){
-                if(msg!=WM_LBUTTONDOWN)return 0;
-                HMENU menu=CreatePopupMenu();
-                if(!menu)return 0;
-                for(int j=0;j<=specs[i].steps();j++)
-                    AppendMenuW(menu,MF_STRING|(j==int(val(i))?MF_CHECKED:0),j+1,wide(specs[i].options[j]).c_str());
-                POINT p{};GetCursorPos(&p);
-                int r=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);
-                DestroyMenu(menu);
-                if(r)setReal(i,r-1);
-                return 0;
-            }
             if(z.choice>=0){change(i,specs[i].norm(z.choice));return 0;}
             if(specs[i].steps()==1){change(i,v[i]<.5);return 0;}
             if(msg==WM_LBUTTONDBLCLK){
@@ -325,15 +325,20 @@ private:
                 float next=z.id==graphArea?x:-1;
                 if(next!=probe || (next>=0 && y!=probeY)){probe=next;probeY=y;dirty=true;}
             }
+            if(showStack){
+                float next=x>=60 && x<=470 && y>=364 && y<=492?x:-1;
+                if(stackProbe!=next){stackProbe=next;dirty=true;}
+            }
             if(drag>=0){
                 value=adjustField(drag,value,(lastY-y)/((w&MK_SHIFT)?1100.:165.));
                 lastY=y;apply(drag,value);
             }else{
-                int id=hit(x,y).id;
-                if(hover!=id){hover=id;dirty=true;TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,h,0};TrackMouseEvent(&ev);}
+                auto zone=hit(x,y);int id=zone.id;
+                if(hover!=id || hoverChoice!=zone.choice){
+                    hoverChoice=zone.choice;hover=id;dirty=true;TRACKMOUSEEVENT ev{sizeof(ev),TME_LEAVE,h,0};TrackMouseEvent(&ev);}
             }
             return 0;
-        case WM_MOUSELEAVE:probe=-1;hover=-1;dirty=true;return 0;
+        case WM_MOUSELEAVE:stackProbe=probe=-1;hover=-1;dirty=true;return 0;
         case WM_LBUTTONUP: case WM_CAPTURECHANGED: endDrag();return 0;
         case WM_MOUSEWHEEL:{
             POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&p);
@@ -355,8 +360,9 @@ private:
             DragFinish(drop);return 0;
         }
         case WM_KILLFOCUS:endDrag();finishType(true);return 0;
-        case WM_GETDLGCODE:if(typing>=0 || graph>=0)return DLGC_WANTALLKEYS;break;
+        case WM_GETDLGCODE:if(typing>=0 || graph>=0 || showStack)return DLGC_WANTALLKEYS;break;
         case WM_KEYDOWN:
+            if(showStack && typing<0 && w==VK_ESCAPE){endDrag();showStack=false;dirty=true;return 0;}
             if(graph>=0 && typing<0 && w==VK_DELETE){change(selectedBase(),0);return 0;}
             if(graph>=0 && typing<0 && w==VK_ESCAPE){endDrag();openGraph(-1);return 0;}
             if(graph>=0 && typing>=0 && w==VK_TAB){
@@ -536,6 +542,8 @@ private:
         if(typing==id)return typed+L"|";
         const double x=plain(id,v[id]);
         if(id>=biasA && id<=powerBias)return (x>.049?L"+":L"")+num(std::abs(x)<.05?0:x)+L"%";
+        if(id==slopeR)return num(x,1)+L" kΩ";
+        if(id==trebleCap)return num(x,0)+L" pF";
         if(id==bass && std::abs(x*10-std::round(x*10))>.0001)return num(x,2);
         if(id==pedalFreq||id==depthFreq||id==presenceFreq)return num(x,0)+L" Hz";
         if(id==pedalDrive && x==0)return L"Clean";
@@ -545,7 +553,7 @@ private:
     }
     void key(Art a,int id,int choice,float x,float y,float w,const Str& title,bool active=false){
         keyFace(a,x,y,w,32,active);
-        a.text(title,x,y,w,32,13,hover==id?white:keyText(active),true);
+        a.text(title,x,y,w,32,13,hover==id && hoverChoice==choice?white:keyText(active),true);
         zones.push_back({id,choice,{x,y,w,32}});
     }
     void header(Art a){
@@ -676,10 +684,10 @@ private:
             }
         }else{
             heading(51,146,L"P R E A M P",ice);
-            a.box(209,101,137,23,field,hover==toneMode?ice:edge,6);
-            a.text(wide(specs[toneMode].options[int(val(toneMode))]),211,101,117,23,12,ice,true);
-            a.line(328,111,332,115,ice,1.5f);a.line(332,115,336,111,ice,1.5f);
-            zones.push_back({toneMode,-1,{209,101,137,23}});
+            a.box(209,101,137,23,showStack?shade(ice,.23f):field,hover==stackPage||showStack?ice:edge,6);
+            a.text(L"Tone Stack",210,101,111,23,12,ice,true);
+            for(int j=0;j<3;j++)a.line(320+5*j,117,320+5*j,111+(j==1?2:-2),ice,1.5f);
+            zones.push_back({stackPage,-1,{209,101,137,23}});
             bool edited=false;
             for(int j=0;j<6;j++)edited|=v[slot(postStage,j)]>.5;
             auto ink=v[postBypass]>.5?muted:ice;
@@ -778,8 +786,11 @@ private:
     }
     void paintControls(Art a){
         zones.clear();header(a);if(graph>=0)drawGraph(a);else ampFace(a);
-        filterPair(a,0,mint);filterPair(a,1,gold);filterPair(a,2,ice);filterPair(a,3,lilac);
-        loader(a);
+        if(showStack)stackPanel(a);
+        else{
+            filterPair(a,0,mint);filterPair(a,1,gold);filterPair(a,2,ice);filterPair(a,3,lilac);
+            loader(a);
+        }
         static constexpr const wchar_t* tips[]={
             L"Clean leaves headroom. Crunch pushes the later stages. High Gain drives the whole chain harder.",
             L"Adjust the level into stage A. Aim for DI peaks near −12 dBFS.",
@@ -821,7 +832,14 @@ private:
         auto text=error?L"Could not read that WAV. Choose a non-silent mono or stereo PCM or float impulse.":
             v[bypass]>.5?L"Bypassed. Click the power button to return to the amp.":
             tip>=inputLowSlope && tip<=cdHighSlope?L"Click to switch slope. 6 dB/oct is gradual. 12 dB/oct cuts more steeply at the same frequency.":
-            tip==toneMode?L"Choose a passive tone stack by treble capacitor. The 570 pF circuit also uses a loaded 50 kΩ Mid control.":
+            tip==stackPage?L"Open or close Tone Stack. Ctrl-click restores 47 kΩ, 680 pF and Standard without changing Bass, Mid or Treble.":
+            tip==stackPick && hoverChoice==0?L"Glass   100 kΩ / 250 pF / Standard. A deeper mid scoop and lower level for open cleans. Keeps the tone knobs in place.":
+            tip==stackPick && hoverChoice==1?L"Punch   27 kΩ / 470 pF / Standard. More low mids for crunch. Keeps the tone knobs in place.":
+            tip==stackPick?L"Modern   47 kΩ / 680 pF / Standard. The original DundasAmp sound and the dashed reference. Keeps the tone knobs in place.":
+            tip==slopeR?L"Set the slope resistor in kΩ. Larger values usually deepen the mid scoop and reduce level. Double-click for kΩ entry.":
+            tip==trebleCap?L"Change the treble capacitor in pF. Larger values extend the treble branch into the mids. Double-click for pF entry.":
+            tip==midNetwork?L"Standard uses a 25 kΩ Mid pot and 20 nF caps. Loaded uses 50 kΩ, a 47 kΩ shunt and 22 nF caps.":
+            showStack && tip<0?L"Solid shows the stack alone. Dashes show Modern with the same tone knobs. Click Tone Stack to close.":
             tip==powerPage?L"Tune the power amp feedback and both frequency centers. Done returns to the preamp.":
             tip==negativeFeedback?L"Negative feedback corrects power amp distortion. 0 opens the loop. Raise Master to hear the change in breakup.":
             tip==depthFreq?L"Move the low resonance from 50 to 200 Hz. Raise Depth above 0 to hear it.":
@@ -842,7 +860,7 @@ private:
             showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.8.1",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.9.0",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {

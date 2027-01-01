@@ -46,7 +46,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context)
         } else {
             auto* param=new RangeParameter(title,i,unit,spec.low,spec.high,spec.initial,0,ParameterInfo::kCanAutomate);
             int field=eqField(int(i));
-            param->setPrecision(isCut(i)||i==pedalFreq||i==presenceFreq||i==depthFreq||field==bandHz?0:field==bandQ?2:1);
+            param->setPrecision(isCut(i)||i==pedalFreq||i==presenceFreq||i==depthFreq||i==trebleCap||field==bandHz?0:field==bandQ?2:1);
             parameters.addParameter(param);
         }
     }
@@ -105,14 +105,14 @@ bool Controller::load(const std::wstring& path){
 }
 // v2 added Presence, v3 interstage trims, v4 input cuts, slopes, Crunch and pedal.
 // v5 appends stage EQ, v6 adds Master, Sag and Depth.
-// v9 appends power feedback and the two band centers. The IR payload follows the parameter array in every version.
+// v10 replaces the stack list with a network switch and appends two component values. The IR payload follows the parameter array in every version.
 tresult PLUGIN_API Controller::getState(IBStream* stream){
     if(!stream)return kInvalidArgument;
     auto v=snapshot();
     IBStreamer s(stream,kLittleEndian);
     std::lock_guard<std::mutex> lock(control);
     auto& ir=impulse;
-    if(!s.writeInt32(9)||!s.writeDoubleArray(v.data(),parameterCount)||
+    if(!s.writeInt32(10)||!s.writeDoubleArray(v.data(),parameterCount)||
        !s.writeInt32(ir.rate)||!s.writeInt32(ir.channels)||!s.writeInt32(ir.frames())||
        !s.writeInt32(ir.truncated?1:0)||!s.writeInt32(int32(ir.name.size())))return kResultFalse;
     if(ir.frames() && (s.writeRaw(ir.name.data(),ir.name.size()*2)!=ir.name.size()*2 ||
@@ -123,11 +123,17 @@ tresult PLUGIN_API Controller::setState(IBStream* stream){
     if(!stream)return kInvalidArgument;
     IBStreamer s(stream,kLittleEndian);
     Values v=defaults;IR ir;int32 version=0,len=0,cut=0,n=0;
-    if(!s.readInt32(version)||(version<1 || version>9)||
-       !s.readDoubleArray(v.data(),version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?toneMode:version==8?negativeFeedback:parameterCount)||
+    if(!s.readInt32(version)||(version<1 || version>10)||
+       !s.readDoubleArray(v.data(),version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?midNetwork:version==8?negativeFeedback:version==9?slopeR:parameterCount)||
        !s.readInt32(ir.rate)||!s.readInt32(ir.channels)||!s.readInt32(n)||!s.readInt32(cut)||
        !s.readInt32(len)||len<0||len>255||n<0||n>maxTaps)return kResultFalse;
     for(auto a:v)if(!std::isfinite(a))return kResultFalse;
+    if(version<10){
+        // Translate the 680 / 500 / 570 pF selector in saved states.
+        int old=std::clamp(int(std::round(2*std::clamp(v[midNetwork],0.,1.))),0,2);
+        v[midNetwork]=old==2;
+        v[trebleCap]=specs[trebleCap].norm(old==2?570:old==1?500:680);
+    }
     // Layouts saved before Master or Power Amp Bias assume zero for the
     // missing controls. Never substitute the new-instance voicing here.
     if(version<6)v[master]=0.;
@@ -211,5 +217,5 @@ tresult PLUGIN_API Controller::process(ProcessData& data)
 }
 BEGIN_FACTORY_DEF("DundasDSP", "", "")
 DEF_CLASS2(INLINE_UID_FROM_FUID(dundasamp::processorId), PClassInfo::kManyInstances, kVstAudioEffectClass,
-           "DundasAmp", 0, "Fx|Distortion", "0.8.1", kVstVersionString, dundasamp::Controller::create)
+           "DundasAmp", 0, "Fx|Distortion", "0.9.0", kVstVersionString, dundasamp::Controller::create)
 END_FACTORY

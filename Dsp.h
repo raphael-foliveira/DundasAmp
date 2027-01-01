@@ -132,7 +132,7 @@ struct Shape {
         // Combine each interstage trim with the destination stage drive.
         // The product is smoothed before it hits the nonlinear transfer.
         for(int i=0;i<3;i++)g[i+1]*=gain(p(abGain+i));
-        stack.set(int(p(toneMode)),v[bass],v[middle],v[treble],4*rate);
+        stack.set(p(midNetwork)>.5,p(slopeR),p(trebleCap),v[bass],v[middle],v[treble],4*rate);
         for(int i=0;i<8;i++){
             double hz=p(i<2?inputLow+i:abLow+i-2);
             steep[i]=p(inputLowSlope+i);

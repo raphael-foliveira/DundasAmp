@@ -19,9 +19,11 @@ The offline calculation in CircuitFit.py uses 96 log-spaced frequencies from 70 
 
 ## Tone controls and dynamics
 
-The audio engine solves the passive network directly at 4× sample rate. A low-impedance source drives a 47 kΩ slope resistor and the treble capacitor. The treble pot is 250 kΩ, the bass pot is 1 MΩ and the output load is 1 MΩ. The 680 pF and 500 pF versions use 20 nF bass and mid capacitors and a 25 kΩ Mid pot. The 570 pF version uses the equivalent of 470 pF and 100 pF in parallel, two 22 nF capacitors, a 50 kΩ Mid pot and a 47 kΩ shunt at the junction of Bass and Mid. The model omits extra loading from the presence networks.
+The audio engine solves the passive network directly at 4× sample rate. A low-impedance source drives the adjustable slope resistor (22–120 kΩ) and treble capacitor (180–820 pF). The four amp-inspired presets use 47 kΩ. The treble pot is 250 kΩ, the bass pot is 1 MΩ and the output load is 1 MΩ. Red and Orange use the Standard network with 20 nF bass and mid capacitors and a 25 kΩ Mid pot. Rhythm and Lead use the Loaded network with the equivalent of 470 pF and 100 pF in parallel, two 22 nF capacitors, a 50 kΩ Mid pot and a 47 kΩ shunt at the junction of Bass and Mid. The model omits extra loading from the presence networks.
 
 For normalized knob position x, Bass uses x / (5 − 4x). Mid and Treble use linear travel. Small end resistances keep the equations well conditioned. The engine reduces the resistive junctions, models the three capacitors with trapezoidal integration and smooths a four-by-four matrix of signal and state coefficients. A fixed gain of two recovers about 6 dB of insertion loss while retaining level changes caused by the pots. Post EQ follows this recovery.
+
+Both editors calculate the steady-state frequency response from a separate copy of the audio matrix at the current knob settings. The characteristic polynomial of the three capacitor states gives the denominator. Convolving it with the first four impulse samples gives the numerator. The graph evaluates this transfer at the internal rate from 40 Hz through 12 kHz. The reference keeps the current Bass, Mid and Treble positions and substitutes 47 kΩ, 680 pF and Standard. Glass and Punch are original design choices.
 
 | Preset | Input low cut | A → B low / high | C → D low / high | Bass / Mid / Treble | Stack |
 | --- | ---: | ---: | ---: | ---: | ---: |

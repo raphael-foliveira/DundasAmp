@@ -16,8 +16,8 @@ enum Id {
     pedalOn, pedalBass, pedalMid, pedalFreq, pedalTop, pedalDrive, pedalLevel,
     eqBypass, abEqBypass, bcEqBypass, cdEqBypass, bandStart, master=bandStart+24*6, sag, depth,
     biasA, biasB, biasC, biasD, powerBias,
-    toneMode, postBypass, postBandStart, negativeFeedback=postBandStart+36,
-    presenceFreq, depthFreq, parameterCount
+    midNetwork, postBypass, postBandStart, negativeFeedback=postBandStart+36,
+    presenceFreq, depthFreq, slopeR, trebleCap, parameterCount
 };
 using Values = std::array<double,parameterCount>;
 struct Spec {
@@ -91,7 +91,9 @@ inline const auto specs=[]{
     s[biasC]={"Stage C Bias","%",-50,50,-16};
     s[biasD]={"Stage D Bias","%",-50,50,7.5};
     s[powerBias]={"Power Amp Bias","%",-50,50,5};
-    s[toneMode]={"Tone Stack","",0,2,0,{"Stack 680 pF","Stack 500 pF","Stack 570 pF"}};
+    s[midNetwork]={"Mid Network","",0,1,0,{"Standard","Loaded"}};
+    s[slopeR]={"Slope Resistor","kOhm",22,120,47};
+    s[trebleCap]={"Treble Capacitor","pF",180,820,680};
     s[negativeFeedback]={"Negative Feedback","",0,10,2};
     s[presenceFreq]={"Presence Frequency","Hz",1000,8000,3600};
     s[depthFreq]={"Depth Frequency","Hz",50,200,105};

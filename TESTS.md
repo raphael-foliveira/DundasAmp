@@ -1,12 +1,12 @@
-# DundasAmp 0.8.1 validation
+# DundasAmp 0.9.0 validation
 
 Windows x64 Release build using Visual Studio 2022 and Steinberg VST3 SDK 3.8.0.
 
-## Faceplate update
+## Tone Stack panel
 
-Ten VST3 editor captures were compared with 0.8.0. Eight faceplate views changed at the four screw positions. The two graphical EQ views had no screws. Outside the screw positions, the only pixel changes were the version label and a live meter reading.
+The graph and audio path both matched 15 independent circuit reference points. SignalPath also checked the plotted gain at five frequencies across 160 combinations of sample rate, resistor, capacitor and network. The native editor test exercised all three starting points, the Loaded switch, typed 82.5 kΩ entry, custom circuit save and recall, Ctrl reset and all three prior saved circuits. A separate JSFX test loaded a previous 570 pF project in REAPER and recovered 47 kΩ, 570 pF and Loaded.
 
-The 0.8.1 build passed the SDK validator, all three CTest targets and a separate editor test against the installed VST3. A fresh REAPER run compared the 23 preset, stack, Post EQ and power tuning cases at each of 44.1, 48 and 96 kHz. All 69 comparisons passed with a maximum absolute sample difference below 2.33 × 10⁻¹⁰. The JSFX change is limited to its version header. The full 0.8.0 measurements below apply to the unchanged signal path.
+Scripted JSFX clicks exercised the three starting points and the network switch. Wheel input moved both knobs. Three graph readings at 80, 400 and 7200 Hz matched the independent 680 pF reference within 0.000001 linear gain. The audio comparisons below used the production DSP. The final editor update added per-button hover explanations.
 
 ## Validation coverage
 
@@ -14,14 +14,14 @@ The 0.8.1 build passed the SDK validator, all three CTest targets and a separate
 - All three CTest targets passed. SignalPath checks exact bypass delay at 44.1, 48, 96 and 192 kHz, channel isolation, nonfinite input, changing controls, decay, direct and FFT convolution boundaries through 32,768 taps, mono routing and live IR crossfades. It also checks the gain ratios at −24, 0 and +12 dB in all three voices and verifies that each trim changes only its destination gain coefficient.
 - Each input filter was 3.01 dB down at its cutoff for both slopes. At a decade into the stopband the filters measured 20 and 40 dB of attenuation respectively within 0.15 dB. The flat, enabled pedal at zero Drive and Level passed random samples unchanged. Mid cuts and boosts at 800 Hz matched the requested gain within 0.001 dB.
 - A 3.6 kHz sine at low level measured −6 dB at Presence 0 and +6 dB at 10 relative to 5, within 0.001 dB.
-- Editor loads the VST3 in a native test host. It checks mouse drag, Ctrl reset, typed frequency, editing and resetting each interstage gain, all eight slope switches, pedal on/off, Mid boost, reset and page switching, loading state layouts 1–8 including conversion of Unity to bypass, Presence input and reset, voice selection, power, WAV drop, convolution against a direct stereo reference, retention on invalid replacement, clear, project recall after removing the WAV and IR bypass. The installed binary also passed.
+- Editor loads the VST3 in a native test host. It checks mouse drag, Ctrl reset, typed frequency, editing and resetting each interstage gain, all eight slope switches, pedal on/off, Mid boost, reset and page switching, loading state layouts 1–9 including conversion of Unity to bypass, Presence input and reset, voice selection, power, WAV drop, convolution against a direct stereo reference, retention on invalid replacement, clear, project recall after removing the WAV and IR bypass. The installed binary also passed.
 - Earlier validation of the unchanged knob drawing code in the [knob comparison](Knobs.png) used five identical knob settings at the same radii and colors on a shared backdrop. Against the local DundasBus continuous dial drawing, 0 of 61,600 pixels differed. Against DundaStrip's standard black dial, 5 pixels differed at the top tick. This check concerns the VST3 dial itself. The JSFX uses REAPER drawing primitives. A test-only JSFX copy injected clicks into its graphics handler in a separate REAPER process. REAPER saved the requested Crunch voice, bypass, input slope and all seven Mid boost settings.
 
 ## Factory presets
 
-The 0.8.0 preset bank uses one table to generate C++ and JSFX settings. Presets.py verified both copies. CircuitFit.py independently computed the cut and tone values for all four amp-inspired presets and verified the bank. The [circuit notes](CIRCUITS.md) describe the approximations and their scope.
+The 0.9.0 preset bank uses one table to generate C++ and JSFX settings. Presets.py verified both copies. CircuitFit.py independently computed the cut and tone values for all four amp-inspired presets and verified the bank. The [circuit notes](CIRCUITS.md) describe the approximations and their scope.
 
-The VST3 host test applied the eight parameter sets, checked the displayed preset identity against the parameters, rendered each setting and returned to Tight rhythm. SignalPath checked parameter limits and preservation of bypass, IR, pedal and graphic EQ settings. An instrumented JSFX copy in a separate REAPER instance simulated the eight menu choices and checked all 39 parameters after each recall. These tests skip manual operation of the native popup menus.
+The VST3 host test applied the eight parameter sets, checked the displayed preset identity against the parameters, rendered each setting and returned to Tight rhythm. SignalPath checked parameter limits and preservation of bypass, IR, pedal and graphic EQ settings. An instrumented JSFX copy in a separate REAPER instance simulated the eight menu choices and checked all 41 parameters after each recall. These tests skip manual operation of the native popup menus.
 
 For output trim, a separate mono test fed each preset a decaying synthetic 98 Hz signal with harmonics and seeded noise at 48 kHz, with the pedal off, no IR and flat graphical EQ. At an input scale of 0.14 the RMS outputs after the first 50 ms were −16.20 dBFS (Red), −16.23 (Orange), −16.26 (Rhythm) and −16.21 (Lead). The spread was 0.06 dB on this test. At 0.035 it was 5.51 dB and at 0.35 it was 1.90 dB. The different gain structures respond differently as you play softer or harder.
 
@@ -65,7 +65,7 @@ The VST3 editor test verified typed input, Ctrl reset and save/restore of all th
 
 SignalPath compares the implemented passive circuit against an independent complex nodal solution from CircuitFit.py, including bilinear frequency warping and fixed recovery gain. All 15 amplitude checks passed within 0.000001 at 80, 400, 790, 3000 and 7200 Hz across the three stacks. The automation stress test includes all five graphic EQs. It exposed excessive peaks with simultaneous boosts. The build caps the signal at ±8 before the power stage and passes the original peak and decay checks.
 
-The VST3 editor test checks stack selection via parameter changes, Ctrl reset, Post EQ point creation, bypass, reset, state recall and audible effect. A separate instrumented JSFX ran in a temporary REAPER instance. Scripted clicks selected the 500 pF stack, opened Post EQ, added a low shelf, high-pass, bell, high shelf and low-pass, then bypassed the graph. The saved project contained the selected circuit, all five shapes and the bypass flag. Both menu tests substituted a menu result for the native popup.
+The VST3 editor test checks stack selection via parameter changes, Ctrl reset, Post EQ point creation, bypass, reset, state recall and audible effect. In the earlier Post EQ test, an instrumented JSFX ran in a temporary REAPER instance. Scripted clicks selected the 500 pF stack, opened Post EQ, added a low shelf, high-pass, bell, high shelf and low-pass, then bypassed the graph. The saved project contained the selected circuit, all five shapes and the bypass flag. Both menu tests substituted a menu result for the native popup.
 
 ## Graphic EQ
 
@@ -73,16 +73,16 @@ The native editor tests check the DundaStrip band selection rules, dragging acro
 
 An earlier test-only JSFX copy received simulated pointer events inside REAPER. The saved state confirmed all five shapes, all four stage locations, reuse of a disabled slot, dragging a low shelf from 36 Hz to above 1 kHz without changing shape, and the Cranked preset's Master, Sag and Depth values.
 
-## Full 0.8.0 cross-format renders
+## Full 0.9.0 cross-format renders
 
-The tests ran the Windows VST3 and JSFX in separate instances of REAPER with a temporary configuration. Each row covers 103 paired renders. Signals included synthetic impulses, 440 Hz and 7100 Hz tones, seeded noise, a DC step and silence. The table reports upper bounds for the maximum absolute sample difference. The bypass and legacy Unity tests matched the input exactly.
+The tests ran the Windows VST3 and JSFX in separate instances of REAPER with a temporary configuration. Each row covers 108 paired renders. Signals included synthetic impulses, 440 Hz and 7100 Hz tones, seeded noise, a DC step and silence. The table reports upper bounds for the maximum absolute sample difference. The bypass and legacy Unity tests matched the input exactly.
 
-| Sample rate | Amp and IR (32) | Input, interstage EQ and power (32) | Bias (16) | Presets, stack, Post EQ and power tuning (23) |
+| Sample rate | Amp and IR (32) | Input, interstage EQ and power (32) | Bias (16) | Presets, stack, Post EQ and power tuning (28) |
 | --- | ---: | ---: | ---: | ---: |
 | 44.1 kHz | 4.55 × 10⁻¹³ | 7.28 × 10⁻¹² | 7.28 × 10⁻¹² | 4.55 × 10⁻¹³ |
-| 48 kHz | 1.50 × 10⁻⁸ | 2.92 × 10⁻¹¹ | 1.82 × 10⁻¹² | 1.46 × 10⁻¹¹ |
-| 96 kHz | 7.46 × 10⁻⁹ | 9.32 × 10⁻¹⁰ | 1.82 × 10⁻¹² | 2.33 × 10⁻¹⁰ |
+| 48 kHz | 1.50 × 10⁻⁸ | 2.92 × 10⁻¹¹ | 1.82 × 10⁻¹² | 2.92 × 10⁻¹¹ |
+| 96 kHz | 7.46 × 10⁻⁹ | 1.50 × 10⁻⁸ | 1.82 × 10⁻¹² | 2.33 × 10⁻¹⁰ |
 
-The 80 regression cases cover all voices, filter slopes, bypass, pedal EQ and drive, interstage gains, 24 preamp bands, Master, Sag, Depth, Presence, bias and IR. The other 23 comparisons cover the feedback and frequency extremes, the eight presets, two alternate stacks at the same knob positions, five Post EQ shapes, all 30 bands together with a stereo impulse and Master off, and exact Post EQ bypass. The empty-IR fixture matches REAPER’s saved empty string encoding.
+The 80 regression cases cover all voices, filter slopes, bypass, pedal EQ and drive, interstage gains, 24 preamp bands, Master, Sag, Depth, Presence, bias and IR. The other 28 comparisons cover the feedback and frequency extremes, the eight presets, seven alternate circuit settings at the same knob positions, five Post EQ shapes, all 30 bands together with a stereo impulse and Master off, and exact Post EQ bypass. The empty-IR fixture matches REAPER’s saved empty string encoding.
 
 The synthetic IR has 2050 frames at 48 kHz, with taps on both sides of convolution block boundaries. This tests resampling at 44.1 and 96 kHz. The rendered flat pedal was sample-identical to the same Crunch setting with the pedal off. The 48 kHz IR output matched independent time-domain convolution within 0.000001. These tests do not establish subjective guitar tone or hardware round-trip latency. A manual Explorer-to-JSFX drag and the VST3 Windows file picker were not exercised end to end.

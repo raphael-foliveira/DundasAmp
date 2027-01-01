@@ -106,7 +106,7 @@ def verify():
         links=[cuts(h) for h in stages(pv,variant)]
         b,m,t=positions
         tone=tuple(round(x,2) for x in (50*b/(1+4*b),10*m,10*t))
-        assert params[45]==(2 if pv else 1 if variant else 0)
+        assert (params[45],params[49],params[50])==(int(pv),47,570 if pv else 500 if variant else 680)
         actual=params[4]/(50-4*params[4]),params[5]/10,params[6]/10
         error=np.max(abs(db(stack(pv,variant,*positions))-db(stack(pv,variant,*actual))))
         assert error<.01

@@ -1,5 +1,6 @@
 #include "Impulse.h"
 #include "Presets.h"
+#include "StackResponse.h"
 #include <cstdio>
 #include <random>
 #include <limits>
@@ -17,9 +18,11 @@ int main(){
     };
     for(int mode=0;mode<3;mode++){
         ToneMatrix matrix;
-        matrix.set(mode,.4,.5,.55,192000);
+        matrix.set(mode==2,47,mode==2?570:mode==1?500:680,.4,.5,.55,192000);
+        StackResponse plot(matrix,192000);
         constexpr double hz[]={80,400,790,3000,7200};
         for(int i=0;i<5;i++){
+            check(std::abs(gain(plot.dbAt(hz[i]))-referenceGain[mode][i])<1.e-7,"stack graph vs nodal reference");
             ToneMemory state;
             double energy=0;
             for(int n=0;n<38400;n++){
@@ -27,6 +30,16 @@ int main(){
                 if(n>=19200)energy+=y*y;
             }
             check(std::abs(std::sqrt(energy/9600)-referenceGain[mode][i])<1.e-6,"passive circuit response");
+        }
+    }
+    for(double sr:{176400.,192000.,384000.,768000.})for(bool loaded:{false,true})
+    for(double resistance:{22.,27.,47.,100.,120.})for(double cap:{180.,250.,470.,820.}){
+        ToneMatrix matrix;
+        matrix.set(loaded,resistance,cap,.5,.5,.5,sr);
+        StackResponse plot(matrix,sr);
+        for(double hz:{40.,105.,500.,2000.,12000.}){
+            double db=plot.dbAt(hz);
+            check(std::isfinite(db) && db<6.03 && db>-40,"finite passive response");
         }
     }
     std::mt19937 rng(571);
@@ -64,7 +77,7 @@ int main(){
         engine.reset(rate);engine.set(defaults);
         for(int n=0;n<30000;n++){
             if(n%127==0){
-                Values v=defaults;v[toneMode]=.5*(rng()%3);
+                Values v=defaults;v[midNetwork]=rng()%2;v[slopeR]=(n/127)%2;v[trebleCap]=1-v[slopeR];
                 v[negativeFeedback]=(n/127)%2;
                 v[depthFreq]=(n/127)%2;v[presenceFreq]=1-v[depthFreq];
                 for(int i=1;i<bypass;i++)v[i]=double(rng()%2);

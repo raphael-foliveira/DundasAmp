@@ -2,19 +2,18 @@
 // At each parameter change, eliminate the four node voltages (output,
 // bass, mid wiper and slope junction) for each unit input/state vector.
 // Capacitors use trapezoidal companion models. Storing z*sqrt(C) makes
-// the energy metric common to all three circuits during interpolation.
+// the energy metric common to all component settings during interpolation.
 struct ToneMatrix {
     double row[4][4]{};
-    void set(int mode,double bassPos,double midPos,double treblePos,double rate){
+    void set(bool loaded,double slopeK,double capPF,double bassPos,double midPos,double treblePos,double rate){
         // kOhm, mF, Hz. Keep finite contact impedances at the pot stops.
-        const bool loaded=mode==2;
         double rb=1000*std::max(.0001,bassPos/(5-4*bassPos));
         double rm=loaded?50:25, m=std::clamp(midPos,.0001,.9999);
         double t=std::clamp(treblePos,.0001,.9999);
         double cb=2*rate*(loaded?22e-6:20e-6);
-        double ct=2*rate*(loaded?570e-9:mode==1?500e-9:680e-9);
+        double ct=2*rate*(capPF*1e-9);
         double scale=std::sqrt(ct/cb);
-        double gt=1/(250*(1-t)+1/ct),gl=1/(250*t),gs=1./47;
+        double gt=1/(250*(1-t)+1/ct),gl=1/(250*t),gs=1./slopeK;
         // Eliminate the junction between the bass and middle pots.
         double u=1/rb,v=1/(rm*(1-m)),shunt=loaded?1./47:0;
         double sum=u+v+shunt,gb=u*v/sum,gm=1/(rm*m)+v*shunt/sum;

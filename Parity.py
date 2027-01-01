@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.8.1. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.9.0. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """
@@ -70,12 +70,13 @@ def effect(v, ir, vst, graph=None,power=None,post=None):
                 data += [x/10 for x in power[:3]]
                 data += [(x+50)/100 for x in power[3:8]]
             if post:
-                assert len(power)==12 and len(post)==37
-                data += [power[8]/2,post[0]]
+                assert len(power)==14 and len(post)==37
+                data += [power[8],post[0]]
                 data += [(x-lo)/(hi-lo) for x,(lo,hi) in zip(post[1:],bounds[4:40])]
                 data += [power[9]/10,(power[10]-1000)/7000,(power[11]-50)/150]
-                assert len(data)==233
-            core=struct.pack(f'<i{len(data)}d',9 if post else 7 if power and len(power)>3 else 6 if power else 5 if graph else 4,*data)
+                data += [(power[12]-22)/98,(power[13]-180)/640]
+                assert len(data)==235
+            core=struct.pack(f'<i{len(data)}d',10 if post else 7 if power and len(power)>3 else 6 if power else 5 if graph else 4,*data)
         if ir:
             core += struct.pack('<5i',48000,2,len(IR),0,len(NAME)) + NAME.encode('utf-16le') + IR.tobytes()
         else:
@@ -93,7 +94,7 @@ def effect(v, ir, vst, graph=None,power=None,post=None):
     else:
         state = struct.pack('<4fI',0,0,0,0,0)  # REAPER writes no terminator for an empty name
     if not legacy:
-        if post:state += struct.pack('<186f',5,*graph,*post)
+        if post:state += struct.pack('<186f',6,*graph,*post)
         elif graph:state += struct.pack('<149f',4,*graph)
         else:state += struct.pack('<f',3)
     if state:
@@ -155,7 +156,7 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
         from Presets import BANK, SLIDERS
         cases,powers=[],[]
         for name,label,values in BANK:
-            sliders=CRUNCH+[0]*9+PEDAL_OFF+[0]*12
+            sliders=CRUNCH+[0]*9+PEDAL_OFF+[0]*14
             for index,val in zip(SLIDERS,values):
                 sliders[index-1]=val
             cases.append((sliders[:36],False))
@@ -163,9 +164,10 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
         configurations=[graphic_cases()[1]]*len(cases)
         empty=[0]+configurations[0][4:40]
         posts=[empty]*len(cases)
-        for circuit in (1,2):
+        for network,r,cap in [(0,47,500),(1,47,570),(0,100,250),(0,27,470),
+                              (1,22,180),(1,120,820),(0,82.5,330)]:
             cases.append(cases[0])
-            powers.append(powers[0][:8]+[circuit]+powers[0][9:])
+            powers.append(powers[0][:8]+[network]+powers[0][9:12]+[r,cap])
             posts.append(empty)
         for kind,hz,gain in [(0,630,5),(1,92,0),(2,130,-3),(3,4600,0),(4,3200,4)]:
             p=empty.copy()
@@ -180,7 +182,7 @@ def render(root, reaper, sr, graphs=False, bias=False, presets=False):
         for nfb,high,low in [(0,3600,105),(10,3600,105),(10,1000,105),
                             (10,8000,105),(10,3600,50),(10,3600,200)]:
             cases.append((tuned,False))
-            powers.append([7,4,6]+powers[0][3:9]+[nfb,high,low])
+            powers.append([7,4,6]+powers[0][3:9]+[nfb,high,low]+powers[0][12:])
             posts.append(empty)
         # Exercise all 30 slots, with an embedded stereo IR and Master off.
         dense=graphic_cases()[-2]

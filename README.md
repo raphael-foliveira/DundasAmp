@@ -2,7 +2,7 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.8.1** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.1/DundasAmp-0.8.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.1/DundasAmp.jsfx)
+**0.9.0** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.0/DundasAmp-0.9.0-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.0/DundasAmp.jsfx)
 
 [Power tuning](#power-tuning) · [Tone stack and Post EQ](#tone-stack-and-post-eq) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
@@ -84,7 +84,7 @@ The original path and the driven path share the same oversampling delay. Total p
 
 ## Power tuning
 
-Click **Tune** above Presence. The left side of the faceplate changes to three knobs. Master, Sag, Depth and Presence remain available on the right. Click **Done** to return. The three settings are independent of the Stack selector.
+Click **Tune** above Presence. The left side of the faceplate changes to three knobs. Master, Sag, Depth and Presence remain available on the right. Click **Done** to return. The three settings are independent of the Tone Stack settings.
 
 ![Power amp tuning in DundasAmp](PowerTuning.png)
 
@@ -102,13 +102,25 @@ The model uses a feedback loop around the nonlinear power stage. See [circuit no
 
 **Bass, Mid and Treble** work together in a passive circuit after stage D. Turning Mid changes how Bass and Treble respond. All three at noon already give a midrange scoop. Set Mid first, balance the lows and highs, then revisit Mid. With Master up, these adjustments also change which frequencies drive the power amp hardest.
 
-Click **Stack** above the knobs to change the network while keeping the preamp and all three knob positions. The number is the treble capacitor value in picofarads.
+Click **Tone Stack** above Bass to tune the circuit. The panel replaces the lower row while you work. All filters stay active and the compact IR strip keeps your loaded impulse within reach. Click **Tone Stack** again to close it.
 
-| Stack | What to listen for | Presets |
-| --- | --- | --- |
-| 680 pF | The treble branch reaches further into the mids. Start here for pick definition. | Tight rhythm, Classic rock, Open clean, Cranked, Red |
-| 500 pF | A higher crossover leaves a deeper dip in the upper mids at the same knob settings. | Orange |
-| 570 pF | A loaded 50 kΩ Mid pot and 22 nF capacitors change the bass and midrange interaction. | Rhythm and Lead |
+![Glass at the default Bass, Mid and Treble positions, with the Modern reference and a test impulse loaded](ToneStack.png)
+
+**Glass**, **Punch** and **Modern** change only the three component settings. Each uses the Standard mid network. Choose any of them with any voice. Ctrl-click **Tone Stack** to restore Modern.
+
+| Starting point | Slope resistor | Treble cap | What to listen for | Amp presets |
+| --- | ---: | ---: | --- | --- |
+| Glass | 100 kΩ | 250 pF | Deeper mid scoop and lower level for open cleans | Open clean |
+| Punch | 27 kΩ | 470 pF | Fuller low mids for crunch | Classic rock, Cranked |
+| Modern | 47 kΩ | 680 pF | More upper mids under the Treble knob | Tight rhythm, Red |
+
+The **solid line** follows the circuit and the main tone knobs. The **dashed line** shows Modern with those same knobs. Hover over the graph to read the frequency and gain. The plot includes the stack’s fixed 6 dB recovery and excludes Post EQ, power amp and speaker response. At Bass 4, Mid 5 and Treble 5.5, try comparing the curves at 500 Hz. Glass gives about −10 dB, Punch −1.3 dB and Modern −3.3 dB. The change in level also affects power amp breakup.
+
+- **Slope resistor** (22–120 kΩ) feeds the bass and mid branches. Increasing it generally deepens the scoop.
+- **Treble cap** (180–820 pF) feeds the treble branch. Increasing it lets lower frequencies through that branch. All three knobs interact through the circuit.
+- **Mid network** sets the Mid pot and both bass and mid capacitors. Standard uses 25 kΩ and 20 nF. Loaded uses 50 kΩ, a 47 kΩ shunt and 22 nF.
+
+For Orange, use 47 kΩ / 500 pF / Standard. Rhythm and Lead use 47 kΩ / 570 pF / Loaded. See [circuit notes](CIRCUITS.md) for details.
 
 **Post EQ** opens a separate six-band graph between the tone stack and the power amp. Its curve shows only the adjustments made on that page. It starts empty, works at Master 0 and stays in place when you change amp presets. Click its power icon to compare, or Reset to clear just these six bands.
 
@@ -182,6 +194,7 @@ The **Voice** buttons keep your knob positions. The preset menu recalls the amp 
 | Input | 0 dB | 0 dB | 0 dB |
 | Drive | 7 | 5 | 3 |
 | Bass / Mid / Treble / Presence | 4 / 5 / 5.5 / 5 | 4.5 / 6.5 / 5 / 4.5 | 5 / 5 / 5 / 5 |
+| Tone Stack | Modern | Punch | Glass |
 | Negative Feedback | 2 | 3.5 | 6 |
 | Presence / Depth Freq | 3600 / 105 Hz | 3000 / 115 Hz | 4200 / 100 Hz |
 | Input low / high cut | Off / Off | 70 / 8000 Hz | Off / Off |
@@ -213,7 +226,7 @@ Drop a WAV onto either editor or use **Load IR** in the VST3. Use the IR power s
 
 **REAPER JSFX** — Use the included DundasAmp.jsfx. In REAPER, choose **Options → Show REAPER resource path in explorer/finder**. Put the file in `Effects/DundasDSP/` under that folder, creating the directory if needed. Rescan and search for **JS: DundasAmp**.
 
-**Upgrading** — Sessions saved before 0.8.0 start with Negative Feedback 2 and the original Presence and Depth centers. For earlier open-loop breakup, turn Negative Feedback to 0. Projects from before 0.7.0 also use the new passive stack.
+**Upgrading** — Saved circuit selections convert to the corresponding component values. Check any automation on the old Stack selector, which now controls Mid Network. Sessions saved before 0.8.0 start with Negative Feedback 2 and the original Presence and Depth centers. For earlier open-loop breakup, turn Negative Feedback to 0. Projects from before 0.7.0 also use the new passive stack.
 
 ## Build and test
 
@@ -228,6 +241,6 @@ python Parity.py build/VST3/Release/DundasAmp.vst3
 
 The SDK validator runs during the build. To edit the preset bank, change Presets.py and run `python Presets.py`. This updates both the included C++ data and the standalone JSFX. Use `python Presets.py --check` to verify they agree. Run `python CircuitFit.py` to reproduce the filter and tone calculations with NumPy. The last command requires Python, NumPy and REAPER for Windows. It renders synthetic test signals in separate instances with a temporary configuration. See [validation results](TESTS.md) for coverage and limitations.
 
-The two formats share parameter ranges and audio behavior. Their project states are independent. The first 14 VST3 parameters correspond to JSFX sliders 1–14. VST3 ID 14 is host bypass, corresponding to JSFX slider 21. Presence, interstage trims and input cuts use IDs and slider numbers 15–20. VST3 IDs 21–35 correspond to JSFX sliders 22–36 for slopes and pedal controls. The VST3 exposes EQ bypasses on IDs 36–39, six fields per slot on IDs 40–183 and Master, Sag and Depth on IDs 184–186. JSFX stores the graphic slots in project state rather than native slider lanes and exposes Master, Sag and Depth on sliders 37–39. VST3 IDs 187–191 and JSFX sliders 40–44 control bias for A, B, C, D and the power amp in order. Tone stack selection uses VST3 ID 192 and JSFX slider 45. Post EQ uses ID 193 for bypass and IDs 194–229 for the six slots. JSFX stores Post EQ in project state with the other four graphs. VST3 IDs 230–232 and JSFX sliders 46–48 control Negative Feedback, Presence Frequency and Depth Frequency, respectively. If you change the signal path, update both implementations and run the comparison.
+The two formats share parameter ranges and audio behavior. Their project states are independent. The first 14 VST3 parameters correspond to JSFX sliders 1–14. VST3 ID 14 is host bypass, corresponding to JSFX slider 21. Presence, interstage trims and input cuts use IDs and slider numbers 15–20. VST3 IDs 21–35 correspond to JSFX sliders 22–36 for slopes and pedal controls. The VST3 exposes EQ bypasses on IDs 36–39, six fields per slot on IDs 40–183 and Master, Sag and Depth on IDs 184–186. JSFX stores the graphic slots in project state rather than native slider lanes and exposes Master, Sag and Depth on sliders 37–39. VST3 IDs 187–191 and JSFX sliders 40–44 control bias for A, B, C, D and the power amp in order. Mid Network uses VST3 ID 192 and JSFX slider 45. Slope Resistor and Treble Capacitor use IDs 233–234 and sliders 49–50. Post EQ uses ID 193 for bypass and IDs 194–229 for the six slots. JSFX stores Post EQ in project state with the other four graphs. VST3 IDs 230–232 and JSFX sliders 46–48 control Negative Feedback, Presence Frequency and Depth Frequency, respectively. If you change the signal path, update both implementations and run the comparison.
 
 The editor follows the conventions of [DundaStrip](https://github.com/raphael-foliveira/DundaStrip) and [DundasBus](https://github.com/raphael-foliveira/DundasBus).

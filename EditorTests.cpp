@@ -95,10 +95,34 @@ int wmain(int argc,wchar_t** argv){
     factoryPresets[0].recall([&](int id,double n){ctl->setParamNormalized(id,n);});
     draw();
     check(run(24000)==raw,"preset reset");audio->setProcessing(false);
-    ctl->setParamNormalized(toneMode,.5);draw();
+    ctl->setParamNormalized(midNetwork,1);draw();
     check(run(24000)!=raw,"stack sound");audio->setProcessing(false);
     click(265,112,MK_CONTROL);
-    check(ctl->getParamNormalized(toneMode)==defaults[toneMode],"stack reset");
+    check(ctl->getParamNormalized(midNetwork)==defaults[midNetwork],"stack reset");
+    click(265,112);
+    auto stackIs=[&](double r,double cap,int network){
+        return std::abs(plain(slopeR,ctl->getParamNormalized(slopeR))-r)<.01 &&
+               std::abs(plain(trebleCap,ctl->getParamNormalized(trebleCap))-cap)<.01 &&
+               ctl->getParamNormalized(midNetwork)==network;
+    };
+    click(274,335);check(stackIs(100,250,0) && ctl->getParamNormalized(bass)==defaults[bass],"Glass");
+    if(argc>12)draw(argv[12]);
+    SendMessageW(child,WM_MOUSEMOVE,0,MAKELPARAM(274,335));draw();
+    SendMessageW(child,WM_MOUSEMOVE,0,MAKELPARAM(242,429));draw();
+    SendMessageW(child,WM_MOUSELEAVE,0,0);
+    click(355,335);check(stackIs(27,470,0),"Punch");
+    click(436,335);check(stackIs(47,680,0),"Modern");
+    click(823,416);check(stackIs(47,680,1),"Loaded");
+    SendMessageW(child,WM_LBUTTONDBLCLK,0,MAKELPARAM(565,390));
+    for(char ch:std::string("82.5\r"))SendMessageW(child,WM_CHAR,ch,0);
+    check(stackIs(82.5,680,1),"slope entry");
+    auto tunedStack=owned(new MemoryStream);
+    check(c->getState(tunedStack)==kResultOk,"save custom stack");
+    click(265,112,MK_CONTROL);
+    tunedStack->seek(0,IBStream::kIBSeekSet,nullptr);
+    check(c->setState(tunedStack)==kResultOk && stackIs(82.5,680,1),"restore custom stack");
+    click(265,112);click(265,112,MK_CONTROL);
+    check(stackIs(47,680,0),"stack restore");
     click(391,112);
     click(170,190);click(320,213);click(511,193);click(630,214);click(821,192);
     for(int j=0;j<5;j++){
@@ -244,11 +268,11 @@ int wmain(int argc,wchar_t** argv){
         click(x,494);check(ctl->getParamNormalized(inputLowSlope+i)==0,"slope off");
     }
     // Projects saved with previous state layouts have neutral interstage gain.
-    for(int version:{1,2,3,4,5,6,7,8})for(double oldVoice:{0.,.5,1.}){
+    for(int version:{1,2,3,4,5,6,7,8,9})for(double oldVoice:{0.,.5,1.}){
         auto state=owned(new MemoryStream);
         state->write(&version,4,nullptr);
-        auto v=defaults;v[presence]=.85;v[voice]=oldVoice;v[abGain]=.15;
-        state->write(v.data(),8*(version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?toneMode:negativeFeedback),nullptr);
+        auto v=defaults;v[presence]=.85;v[voice]=oldVoice;v[abGain]=.15;v[midNetwork]=oldVoice;
+        state->write(v.data(),8*(version==1?presence:version==2?abGain:version==3?inputLow:version==4?eqBypass:version==5?master:version==6?biasA:version==7?midNetwork:version==8?negativeFeedback:slopeR),nullptr);
         int empty[5]={};state->write(empty,sizeof(empty),nullptr);
         state->seek(0,IBStream::kIBSeekSet,nullptr);
         ctl->setParamNormalized(inputLow,.6);ctl->setParamNormalized(inputHigh,.8);
@@ -260,7 +284,7 @@ int wmain(int argc,wchar_t** argv){
               && ctl->getParamNormalized(presence)==(version==1?.5:.85),"previous state");
         check(ctl->getParamNormalized(master)==(version<6?0.:v[master]),"legacy master");
         check(ctl->getParamNormalized(powerBias)==(version<7?.5:v[powerBias]),"legacy power bias");
-        check(ctl->getParamNormalized(toneMode)==0 && !ctl->getParamNormalized(postBandStart),"legacy tone");
+        check(stackIs(47,version<8 || oldVoice==0?680:oldVoice==.5?500:570,version>=8 && oldVoice==1) && !ctl->getParamNormalized(postBandStart),"legacy tone");
         for(int id=biasA;id<=biasD;id++)check(ctl->getParamNormalized(id)==defaults[id],"legacy preamp bias");
     }
     for(int i=0;i<parameterCount;i++)ctl->setParamNormalized(i,defaults[i]);
@@ -289,6 +313,7 @@ int wmain(int argc,wchar_t** argv){
         double r=.5*raw[2*j+1]+(j>=512?.125*raw[2*(j-512)+1]:0.);
         check(std::abs(l-wet[2*j])<1.e-10 && std::abs(r-wet[2*j+1])<1.e-10,"stereo IR");
     }
+    if(argc>13){click(265,112);click(274,335);draw(argv[13]);click(265,112);click(265,112,MK_CONTROL);}
     // Capture a second real editor view with redistributed drive and an
     // embedded test IR. Keep the synthetic example independent of user files.
     if(argc>4){
