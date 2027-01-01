@@ -98,3 +98,46 @@ The tests ran the Windows VST3 and JSFX in separate instances of REAPER with a t
 The 80 regression cases cover all voices, filter slopes, bypass, pedal EQ and drive, interstage gains, 24 preamp bands, Master, Sag, Depth, Presence, bias and IR. The other 28 comparisons cover the feedback and frequency extremes, the eight presets, seven alternate circuit settings at the same knob positions, five Post EQ shapes, all 30 bands together with a stereo impulse and Master off, and exact Post EQ bypass. The empty-IR fixture matches REAPER’s saved empty string encoding.
 
 The synthetic IR has 2050 frames at 48 kHz, with taps on both sides of convolution block boundaries. This tests resampling at 44.1 and 96 kHz. The rendered flat pedal was sample-identical to the same Crunch setting with the pedal off. The 48 kHz IR output matched independent time-domain convolution within 0.000001. These tests do not establish subjective guitar tone or hardware round-trip latency. A manual Explorer-to-JSFX drag and the VST3 Windows file picker were not exercised end to end.
+
+## Proposed IR-tail optimization (SSE2)
+
+The frequency-domain partition sum uses packed real/imaginary multiplication on
+SSE2-capable x86 builds. Other targets retain the scalar implementation. The
+128-tap direct head, FFT, partition order, resampling, IR exchange, amp/tone
+stack, project state and 20-sample latency are unchanged. The JSFX continues to
+use REAPER's FFT implementation; no change to its audio algorithm is needed.
+
+`DspTests` additionally checks the complex partition accumulator against the
+scalar expression and dense convolution against an independent direct reference
+through 32,768 taps. Both SSE2 and forced-scalar builds passed the full
+`DspTests` suite on Linux; `PowerTests` passed with SSE2. The SSE2
+`DspTests` also passed under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+Reproduce the isolated benchmark with GCC (or equivalent C++17 compiler):
+
+```sh
+g++ -std=c++17 -O3 -DNDEBUG IRBench.cpp -o /tmp/amp-sse2
+g++ -std=c++17 -O3 -DNDEBUG -DDUNDASAMP_FORCE_SCALAR_IR IRBench.cpp -o /tmp/amp-scalar
+taskset -c 2 /tmp/amp-scalar
+taskset -c 2 /tmp/amp-sse2
+```
+
+Ryzen 7 5800H, GCC 15.2, Linux, single logical CPU; medians of five warmed
+passes, 96,000 stereo frames per pass, fixed seeded synthetic input and IR,
+including the output digest in the timing. Full amp uses default parameters.
+IR preparation is outside the timed span. No fast-math or target-specific
+optimization flags. All ten 64-bit output digests matched between builds.
+
+| IR length / rate | IR-only scalar → SSE2 (ms) | Full amp scalar → SSE2 (ms) |
+|---|---:|---:|
+| No IR / 48 kHz | 0.196 → 0.224 | 268.501 → 265.960 |
+| 128 / 48 kHz | 19.817 → 19.593 | 287.803 → 284.295 |
+| 2,048 / 48 kHz | 32.614 → 30.234 | 296.754 → 295.122 |
+| 12,000 / 48 kHz | 69.407 → 54.274 | 333.491 → 320.415 |
+| 32,768 / 192 kHz | 144.848 → 103.024 | 417.421 → 366.848 |
+
+For the 250 ms IR at 48 kHz this is about 22% less convolution time and 4%
+less full-engine time. At the 32,768-tap limit it is about 29% and 12%,
+respectively. No meaningful change is expected without FFT tail partitions.
+These are core DSP measurements, not Windows VST3/DAW CPU measurements; repeat
+native validation and VST3/JSFX parity before publishing a release.

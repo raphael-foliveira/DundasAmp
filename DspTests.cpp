@@ -196,6 +196,36 @@ int main(){
     const double neutral=response(.5);
     check(std::abs(10*std::log10(response(1)/neutral)-6)<.001,"presence boost");
     check(std::abs(10*std::log10(response(0)/neutral)+6)<.001,"presence cut");
+    // Compare the packed complex multiply/add with the scalar expression
+    // over many accumulated partitions, without changing summation order.
+    {
+        FIR::Block got{},reference{},part{},history{};
+        for(int partition=0;partition<64;partition++){
+            for(int j=0;j<FIR::N;j++){
+                part[j]={noise(rng)*128,noise(rng)*128};
+                history[j]={noise(rng)*128,noise(rng)*128};
+                reference[j]+=part[j]*history[j];
+            }
+            FIR::accumulate(got,part,history);
+            for(int j=0;j<FIR::N;j++)
+                check(got[j]==reference[j],"complex partition sum equals scalar");
+        }
+    }
+    // Dense excitation across block boundaries, including the longest IR.
+    // A short nonzero input keeps the independent direct reference cheap.
+    for(int n:{129,2049,12000,32768}){
+        FIR f;std::vector<double> taps(n),input(257);
+        for(auto& x:taps)x=noise(rng)*.05;
+        for(auto& x:input)x=noise(rng);
+        f.prepare(taps);
+        for(int i=0;i<n+int(input.size())+256;i++){
+            double expected=0;
+            for(int j=std::max(0,i-n+1);j<=std::min(i,int(input.size())-1);j++)
+                expected+=input[j]*taps[i-j];
+            double got=f.process(i<int(input.size())?input[i]:0.);
+            check(std::abs(got-expected)<1.e-10,"dense convolution vs direct reference");
+        }
+    }
     for(int n:{1,127,128,129,255,256,257,2049,12000,32768}){
         FIR f;std::vector<double> taps(n);
         for(double& t:taps)t=noise(rng);
