@@ -98,3 +98,67 @@ The tests ran the Windows VST3 and JSFX in separate instances of REAPER with a t
 The 80 regression cases cover all voices, filter slopes, bypass, pedal EQ and drive, interstage gains, 24 preamp bands, Master, Sag, Depth, Presence, bias and IR. The other 28 comparisons cover the feedback and frequency extremes, the eight presets, seven alternate circuit settings at the same knob positions, five Post EQ shapes, all 30 bands together with a stereo impulse and Master off, and exact Post EQ bypass. The empty-IR fixture matches REAPER’s saved empty string encoding.
 
 The synthetic IR has 2050 frames at 48 kHz, with taps on both sides of convolution block boundaries. This tests resampling at 44.1 and 96 kHz. The rendered flat pedal was sample-identical to the same Crunch setting with the pedal off. The 48 kHz IR output matched independent time-domain convolution within 0.000001. These tests do not establish subjective guitar tone or hardware round-trip latency. A manual Explorer-to-JSFX drag and the VST3 Windows file picker were not exercised end to end.
+
+## VST3 IR tail optimization (SSE2, after 0.9.1)
+
+The frequency-domain partition sum uses packed real/imaginary multiplication on
+SSE2-capable x86 builds. Other targets retain the scalar implementation. The
+128-tap direct head, FFT, partition order, resampling, IR exchange, amp/tone
+stack, project state and 20-sample latency are unchanged. The JSFX continues to
+use REAPER's FFT implementation; no change to its audio algorithm is needed.
+
+`DspTests` additionally checks the complex partition accumulator against the
+scalar expression and dense convolution against an independent direct reference
+through 32,768 taps. Both SSE2 and forced-scalar builds passed the full
+`DspTests` suite on Linux; `PowerTests` passed with SSE2. The SSE2
+`DspTests` also passed under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+Reproduce the isolated benchmark with GCC (or equivalent C++17 compiler):
+
+```sh
+g++ -std=c++17 -O3 -DNDEBUG IRBench.cpp -o /tmp/amp-sse2
+g++ -std=c++17 -O3 -DNDEBUG -DDUNDASAMP_FORCE_SCALAR_IR IRBench.cpp -o /tmp/amp-scalar
+taskset -c 2 /tmp/amp-scalar
+taskset -c 2 /tmp/amp-sse2
+```
+
+Ryzen 7 5800H, GCC 15.2, Linux, single logical CPU; medians of five warmed
+passes, 96,000 stereo frames per pass, fixed seeded synthetic input and IR,
+including the output digest in the timing. Full amp uses default parameters.
+IR preparation is outside the timed span. No fast-math or target-specific
+optimization flags. All ten 64-bit output digests matched between builds.
+
+| IR length / rate | IR-only scalar → SSE2 (ms) | Full amp scalar → SSE2 (ms) |
+|---|---:|---:|
+| No IR / 48 kHz | 0.196 → 0.224 | 268.501 → 265.960 |
+| 128 / 48 kHz | 19.817 → 19.593 | 287.803 → 284.295 |
+| 2,048 / 48 kHz | 32.614 → 30.234 | 296.754 → 295.122 |
+| 12,000 / 48 kHz | 69.407 → 54.274 | 333.491 → 320.415 |
+| 32,768 / 192 kHz | 144.848 → 103.024 | 417.421 → 366.848 |
+
+For the 250 ms IR at 48 kHz this is about 22% less convolution time and 4%
+less full-engine time. At the 32,768-tap limit it is about 29% and 12%,
+respectively. No meaningful change is expected without FFT tail partitions.
+The benchmark measures elapsed time with a steady clock. Host scheduling and
+other workloads can affect the results.
+
+### Windows review for PR #1
+
+On Windows x64 with Visual Studio 2022 and an Intel Core i7-12650H, the VST3
+passed all 47 SDK validator checks and all three CTest targets. The forced
+scalar build also passed DspTests. All ten IRBench output digests matched
+across the two builds. The isolated convolution took less time for long IRs,
+although full-amp timings varied between runs.
+
+REAPER 7.86 rendered 112 paired VST3 and JSFX cases at each of 44.1, 48 and
+96 kHz in separate test profiles. All 336 comparisons passed. The largest
+absolute sample difference was below 1.50 × 10⁻⁸.
+
+A separate comparison used the released 0.9.1 VST3 and the optimized VST3.
+Both rendered the same 16 seconds of seeded stereo noise at 48 kHz through
+a dense 12,000-tap stereo IR. All six renders had identical float samples.
+The first 45,000 frames also matched an independent convolution of the raw
+amp output within 9 × 10⁻⁸. Median REAPER process CPU time across three
+offline runs per build was 3.09 s for 0.9.1 and 2.98 s for the optimized build.
+The ranges overlapped. These timings include process startup and disk I/O,
+so they cannot predict the change in real-time CPU usage.

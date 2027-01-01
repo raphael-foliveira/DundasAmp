@@ -7,6 +7,10 @@
 #include <memory>
 #include <atomic>
 #include <cstdint>
+#if !defined(DUNDASAMP_FORCE_SCALAR_IR) && (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+#include <emmintrin.h>
+#define DUNDASAMP_IR_SSE2 1
+#endif
 
 namespace dundasamp {
 constexpr int maxTaps=32768;
@@ -128,6 +132,26 @@ struct FIR {
         for(auto& h:history)h.fill({});
         index=pos=0;ring.fill(0);carry.fill(0);tail.fill(0);
     }
+    // Complex doubles expose their real/imaginary components in consecutive
+    // doubles (the standard's array-oriented access guarantee). Preserve the
+    // original partition and addition order; only evaluate the two components
+    // together. Inputs to this convolution are finite and bounded.
+    static void accumulate(Block& sum,const Block& part,const Block& input){
+#if defined(DUNDASAMP_IR_SSE2)
+        const auto sign=_mm_set_pd(0.,-0.);
+        for(int j=0;j<N;j++){
+            const auto a=_mm_loadu_pd(reinterpret_cast<const double*>(&part[j]));
+            const auto b=_mm_loadu_pd(reinterpret_cast<const double*>(&input[j]));
+            const auto real=_mm_mul_pd(_mm_unpacklo_pd(a,a),b);
+            const auto imag=_mm_mul_pd(_mm_unpackhi_pd(a,a),_mm_shuffle_pd(b,b,1));
+            const auto product=_mm_add_pd(real,_mm_xor_pd(imag,sign));
+            auto* dst=reinterpret_cast<double*>(&sum[j]);
+            _mm_storeu_pd(dst,_mm_add_pd(_mm_loadu_pd(dst),product));
+        }
+#else
+        for(int j=0;j<N;j++)sum[j]+=part[j]*input[j];
+#endif
+    }
     void next(){
         auto& h=history[index];
         for(int j=0;j<B;j++){h[j]=ring[B-1-j];h[B+j]=0;}
@@ -135,7 +159,7 @@ struct FIR {
         Block sum{};
         int k=index;
         for(const auto& part:kernel){
-            for(int j=0;j<N;j++)sum[j]+=part[j]*history[k][j];
+            accumulate(sum,part,history[k]);
             if(--k<0)k=int(history.size())-1;
         }
         fft(sum,true);
