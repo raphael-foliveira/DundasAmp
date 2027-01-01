@@ -1,6 +1,6 @@
 desc:DundasAmp
 author:DundasDSP
-version:0.8.0
+version:0.8.1
 // REAPER 7
 // Drop a mono or stereo WAV in the lower panel. IR samples are saved with the project.
 tags:guitar distortion amplifier

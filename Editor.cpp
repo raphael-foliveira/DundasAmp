@@ -635,11 +635,6 @@ private:
             a.line(34,y,878,y,Color(121,91,52),3.5f);
             a.line(35,y-1,877,y-1,Color(230,201,148),1.2f);
         }
-        for(float x:{47.f,865.f})for(float y:{112.f,267.f}){
-            a.dot(x,y+1,5,Color(9,12,16),Color(74,74,73));
-            a.dot(x,y,4,Color(144,140,128),Color(26,24,23));
-            a.line(x-2,y+2,x+2,y-2,Color(38,34,28),1.4f);
-        }
         if(showBias){biasFace(a);return;}
         if(showPedal){
             a.text(L"INPUT PEDAL",55,114,130,24,14,mint,true);
@@ -847,7 +842,7 @@ private:
             showPedal?L"Input low cut → Pedal EQ → Drive → Level → Input high cut → Amp. Click Amp to return.":
             L"Drag to adjust. Shift for fine tuning, Ctrl-click to reset, double-click to enter a value.";
         a.text(text,18,height-29,865,26,12,error?salmon:dim,false,false);
-        a.text(L"DundasAmp   0.8.0",899,height-29,130,26,11.5f,muted,true);
+        a.text(L"DundasAmp   0.8.1",899,height-29,130,26,11.5f,muted,true);
     }
     void draw(HDC dc)
     {

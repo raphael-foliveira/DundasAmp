@@ -1,6 +1,14 @@
-# DundasAmp 0.8.0 validation
+# DundasAmp 0.8.1 validation
 
 Windows x64 Release build using Visual Studio 2022 and Steinberg VST3 SDK 3.8.0.
+
+## Faceplate update
+
+Ten VST3 editor captures were compared with 0.8.0. Eight faceplate views changed at the four screw positions. The two graphical EQ views had no screws. Outside the screw positions, the only pixel changes were the version label and a live meter reading.
+
+The 0.8.1 build passed the SDK validator, all three CTest targets and a separate editor test against the installed VST3. A fresh REAPER run compared the 23 preset, stack, Post EQ and power tuning cases at each of 44.1, 48 and 96 kHz. All 69 comparisons passed with a maximum absolute sample difference below 2.33 × 10⁻¹⁰. The JSFX change is limited to its version header. The full 0.8.0 measurements below apply to the unchanged signal path.
+
+## Validation coverage
 
 - The SDK validator passed 47 of 47 tests.
 - All three CTest targets passed. SignalPath checks exact bypass delay at 44.1, 48, 96 and 192 kHz, channel isolation, nonfinite input, changing controls, decay, direct and FFT convolution boundaries through 32,768 taps, mono routing and live IR crossfades. It also checks the gain ratios at −24, 0 and +12 dB in all three voices and verifies that each trim changes only its destination gain coefficient.
@@ -65,7 +73,7 @@ The native editor tests check the DundaStrip band selection rules, dragging acro
 
 An earlier test-only JSFX copy received simulated pointer events inside REAPER. The saved state confirmed all five shapes, all four stage locations, reuse of a disabled slot, dragging a low shelf from 36 Hz to above 1 kHz without changing shape, and the Cranked preset's Master, Sag and Depth values.
 
-## Cross-format renders
+## Full 0.8.0 cross-format renders
 
 The tests ran the Windows VST3 and JSFX in separate instances of REAPER with a temporary configuration. Each row covers 103 paired renders. Signals included synthetic impulses, 440 Hz and 7100 Hz tones, seeded noise, a DC step and silence. The table reports upper bounds for the maximum absolute sample difference. The bypass and legacy Unity tests matched the input exactly.
 

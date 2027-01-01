@@ -2,7 +2,7 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.8.0** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.0/DundasAmp-0.8.0-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.0/DundasAmp.jsfx)
+**0.8.1** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.1/DundasAmp-0.8.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.8.1/DundasAmp.jsfx)
 
 [Power tuning](#power-tuning) · [Tone stack and Post EQ](#tone-stack-and-post-eq) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
