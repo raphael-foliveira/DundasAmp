@@ -1,7 +1,8 @@
 desc:DundasAmp
 author:DundasDSP
-version:0.9.1
+version:0.9.2
 // REAPER 7
+// GNU AGPL v3. See https://github.com/raphael-foliveira/DundasAmp/blob/v0.9.2/LICENSE
 // Drop a mono or stereo WAV in the lower panel. IR samples are saved with the project.
 tags:guitar distortion amplifier
 in_pin:Left

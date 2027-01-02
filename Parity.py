@@ -1,4 +1,4 @@
-"""Offline Windows REAPER regression test for DundasAmp 0.9.1. Requires numpy.
+"""Offline Windows REAPER regression test for DundasAmp 0.9.2. Requires numpy.
 Call with the built DundasAmp.vst3 bundle as the first argument.
 A separate instance works in its own temporary resource directory.
 """

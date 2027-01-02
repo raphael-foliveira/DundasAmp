@@ -2,7 +2,11 @@
 
 **A four-stage guitar amp by DundasDSP for Windows x64 VST3 hosts and REAPER JSFX.**
 
-**0.9.1** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.1/DundasAmp-0.9.1-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.1/DundasAmp.jsfx)
+**0.9.2** · [Download Windows x64 VST3 and JSFX](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.2/DundasAmp-0.9.2-Windows-x64.zip) · [Download JSFX only](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.2/DundasAmp.jsfx) · [Complete corresponding source](https://github.com/raphael-foliveira/DundasAmp/releases/download/v0.9.2/DundasAmp-0.9.2-Corresponding-Source.zip)
+
+The Windows VST3 uses SSE2 to speed up convolution with long impulse responses. The controls, presets, saved settings and 20-sample latency are unchanged. JSFX still uses REAPER’s FFT.
+
+DundasAmp is distributed under the [GNU Affero General Public License v3](LICENSE), without warranty. See [third-party notices](THIRD-PARTY-NOTICES.txt) for the SDK licenses.
 
 [Power tuning](#power-tuning) · [Tone stack and Post EQ](#tone-stack-and-post-eq) · [Amp presets](#amp-presets) · [Installation](#installation) · [Build and test](#build-and-test)
 
@@ -236,10 +240,10 @@ Drop a WAV onto either editor or use **Load IR** in the VST3. Use the IR power s
 
 ## Build and test
 
-Use Visual Studio 2022, CMake 3.25+ and the [Steinberg VST3 SDK](https://github.com/steinbergmedia/vst3sdk) 3.8 source tree with submodules. Set `VST3_SDK_PATH` to your checkout.
+Extract the corresponding source ZIP to a short path and open PowerShell in its `DundasAmp` directory. The adjacent `vst3sdk` directory contains all SDK sources used by this build. Use Visual Studio 2022 with Desktop development with C++, the Windows SDK and CMake 3.25 or later. For a Git checkout, place the [pinned Steinberg SDK](https://github.com/steinbergmedia/vst3sdk/tree/9fad9770f2ae8542ab1a548a68c1ad1ac690abe0) alongside DundasAmp and initialize the four submodules listed in [third-party notices](THIRD-PARTY-NOTICES.txt).
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_PATH=C:/path/to/vst3sdk
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
 cmake --build build --config Release --target EditorTests DspTests PowerTests --parallel 5
 ctest --test-dir build -C Release --output-on-failure -R "^(SignalPath|Editor|PowerStage)$"
 python Parity.py build/VST3/Release/DundasAmp.vst3

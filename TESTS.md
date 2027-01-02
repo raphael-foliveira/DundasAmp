@@ -1,6 +1,14 @@
-# DundasAmp 0.9.1 validation
+# DundasAmp 0.9.2 validation
 
 Windows x64 Release build using Visual Studio 2022 and Steinberg VST3 SDK 3.8.0.
+
+## 0.9.2 release checks
+
+The clean x64 build used the SDK source subset included in the corresponding source archive. All 47 Steinberg validator checks and the PowerStage, SignalPath and Editor tests passed. The preset generation check and circuit calculations passed.
+
+REAPER 7.86 rendered 112 paired VST3 and JSFX cases per rate with isolated profiles. All 336 comparisons passed. Peak absolute differences were below 2.92 × 10⁻¹¹ at 44.1 kHz and 1.50 × 10⁻⁸ at 48 and 96 kHz. Power bypass and legacy Unity matched the input exactly.
+
+A separate run compared both formats against the public 0.9.1 downloads at all three rates. Each format rendered two seconds of synthetic input through High Gain with an empty slot, then High Gain, Clean, Crunch and bypass with an embedded 12,000-frame stereo impulse at 48 kHz. The impulse used seeded noise with exponential decay. All 30 stereo outputs matched the corresponding 0.9.1 renders sample for sample. At 48 kHz the processed High Gain output also matched independent FFT convolution within 0.000001.
 
 ## 0.9.1 preset expansion
 
